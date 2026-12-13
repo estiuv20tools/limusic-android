@@ -1,5 +1,10 @@
 package com.simohypers.limusic.ui.component
 
+import com.simohypers.limusic.ui.screen.player.content.immersive.AudioOutputSheetHost
+import com.simohypers.limusic.ui.icon.Speaker
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import limusic.composeapp.generated.resources.Res
 import limusic.composeapp.generated.resources.waiting_for_network
 import org.jetbrains.compose.resources.stringResource
@@ -108,6 +113,9 @@ fun LimusicMiniPlayer(
     val waitingForNetwork by sharedViewModel.waitingForNetwork.collectAsStateWithLifecycle()
     val song = nowPlaying?.songEntity
     val remoteDevice = rememberRemoteDevice()
+    val castState by sharedViewModel.castState.collectAsStateWithLifecycle()
+    val speaker = castState.deviceName?.takeIf { castState.isRemote }
+    var choosingOutput by remember { mutableStateOf(false) }
     val progress = if (timeline.total > 0L && timeline.current >= 0L) timeline.current.toFloat() / timeline.total else 0f
     val onBackground = MaterialTheme.colorScheme.onSurface
 
@@ -308,6 +316,7 @@ fun LimusicMiniPlayer(
                     MiniPlayerTrack(
                         song = song,
                         remoteDevice = remoteDevice,
+                        speaker = speaker,
                         isPlaying = control.isPlaying,
                         waitingForNetwork = waitingForNetwork,
                         suggested = queue.getOrNull(currentOrderIndex)?.takeIf { it.videoId == nowPlayingVideoId }?.suggested == true,
@@ -318,8 +327,16 @@ fun LimusicMiniPlayer(
                     // once it starts playing. toSongEntity calls last() on the thumbnails, hence the guard.
                     val neighbour =
                         remember(track) { track?.let { it.copy(thumbnails = it.thumbnails?.takeIf { t -> t.isNotEmpty() }).toSongEntity() } }
-                    MiniPlayerTrack(song = neighbour, remoteDevice = null, isPlaying = false, waitingForNetwork = false, suggested = track?.suggested == true)
+                    MiniPlayerTrack(song = neighbour, remoteDevice = null, speaker = null, isPlaying = false, waitingForNetwork = false, suggested = track?.suggested == true)
                 }
+            }
+            IconButton(onClick = { choosingOutput = true }) {
+                Icon(
+                    imageVector = LimusicIcons.Speaker,
+                    contentDescription = null,
+                    tint = if (speaker != null) MaterialTheme.colorScheme.primary else onBackground,
+                    modifier = Modifier.size(22.dp),
+                )
             }
             IconButton(onClick = { sharedViewModel.onUIEvent(UIEvent.ToggleLike) }) {
                 Icon(
@@ -367,6 +384,9 @@ fun LimusicMiniPlayer(
             )
         }
     }
+    if (choosingOutput) {
+        AudioOutputSheetHost(castState = castState, onDismiss = { choosingOutput = false })
+    }
 }
 
 /**
@@ -377,6 +397,7 @@ fun LimusicMiniPlayer(
 private fun MiniPlayerTrack(
     song: SongEntity?,
     remoteDevice: LinkedDevice?,
+    speaker: String?,
     isPlaying: Boolean,
     waitingForNetwork: Boolean,
     // Dynamic shuffle lined this track up.
@@ -425,6 +446,18 @@ private fun MiniPlayerTrack(
                     style = typo().bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                )
+            } else if (speaker != null) {
+                Text(
+                    text =
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(speaker) }
+                            append(" • ")
+                            append(song?.artistName?.joinToString(", ").orEmpty())
+                        },
+                    style = typo().bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             } else {
                 Text(

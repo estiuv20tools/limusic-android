@@ -37,8 +37,9 @@ import com.simohypers.limusic.cast.currentCastDeviceName
 internal class CastHandoffManager(
     private val adapter: CrossfadeExoPlayerAdapter,
     private val sessionPlayer: Player,
-    private val resolver: CastStreamResolver,
+    private val resolver: RemoteStreamResolver,
     private val coroutineScope: CoroutineScope,
+    private val remoteName: () -> String? = ::currentCastDeviceName,
 ) {
     private var isRemote = false
 
@@ -102,9 +103,6 @@ internal class CastHandoffManager(
             Logger.d(TAG, "Cast unavailable (FOSS build or no GMS) — handoff disabled")
             return
         }
-        adapter.castPlaybackRouter = { index, positionMs, playWhenReady ->
-            pushQueueWindow(index, positionMs, playWhenReady)
-        }
         sessionPlayer.addListener(playerListener)
         Logger.d(TAG, "Cast handoff manager started")
     }
@@ -114,9 +112,12 @@ internal class CastHandoffManager(
         val startIndex = adapter.currentMediaItemIndex
         val startPositionMs = adapter.currentPosition
         val playWhenReady = adapter.isPlaying || adapter.playWhenReady
-        val deviceName = currentCastDeviceName()
+        val deviceName = remoteName()
         Logger.i(TAG, "Cast connected to ${deviceName ?: "unknown"} — handing off index=$startIndex pos=${startPositionMs}ms")
         adapter.setCastActive(sessionPlayer, deviceName)
+        adapter.castPlaybackRouter = { index, positionMs, playWhenReady ->
+            pushQueueWindow(index, positionMs, playWhenReady)
+        }
         lastKnownRemotePositionMs = startPositionMs
         startPositionPolling()
         if (startIndex >= 0) {
@@ -135,6 +136,9 @@ internal class CastHandoffManager(
         retryMediaId = null
         retryCount = 0
         resolveFailureCount = 0
+        // Another receiver (Cast or DLNA) may have taken over before this one finished closing.
+        if (!adapter.isRemotePlayer(sessionPlayer)) return
+        adapter.castPlaybackRouter = null
         val resumeIndex = adapter.currentMediaItemIndex
         val resumePositionMs = lastKnownRemotePositionMs
         // Clear remote routing first so the seek below starts the local machinery again;
@@ -176,6 +180,7 @@ internal class CastHandoffManager(
                             .map { (index, item) ->
                                 async(Dispatchers.IO) {
                                     resolver.resolve(item.mediaId)?.let { stream ->
+                                        remember(item.mediaId, stream.qualityLabel)
                                         index to item.toCastMediaItem(stream)
                                     }
                                 }
@@ -200,6 +205,7 @@ internal class CastHandoffManager(
                     sessionPlayer.playWhenReady = playWhenReady
                     sessionPlayer.prepare()
                     adapter.notifyRemoteTransition(startIndex)
+                    publishQuality(startIndex)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -226,11 +232,25 @@ internal class CastHandoffManager(
         }
     }
 
+    private val qualities = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun remember(
+        mediaId: String,
+        quality: String?,
+    ) {
+        if (quality != null) qualities[mediaId] = quality else qualities.remove(mediaId)
+    }
+
+    private fun publishQuality(playlistIndex: Int) {
+        adapter.notifyRemoteQuality(adapter.getMediaItemAt(playlistIndex)?.let { qualities[it.mediaId] })
+    }
+
     private fun onRemoteTransition() {
         val remoteIndex = sessionPlayer.currentMediaItemIndex
         val playlistIndex = remoteToPlaylist.getOrNull(remoteIndex) ?: return
         Logger.d(TAG, "onRemoteTransition remoteIndex=$remoteIndex -> playlistIndex=$playlistIndex")
         adapter.notifyRemoteTransition(playlistIndex)
+        publishQuality(playlistIndex)
         retryMediaId = null
         retryCount = 0
         resolveFailureCount = 0
@@ -247,6 +267,7 @@ internal class CastHandoffManager(
                 val item = adapter.getMediaItemAt(playlistIndex) ?: return@launch
                 val stream = withContext(Dispatchers.IO) { resolver.resolve(item.mediaId) } ?: return@launch
                 if (!isRemote) return@launch
+                remember(item.mediaId, stream.qualityLabel)
                 sessionPlayer.addMediaItem(item.toCastMediaItem(stream))
                 remoteToPlaylist = remoteToPlaylist + playlistIndex
             } catch (e: CancellationException) {
@@ -327,6 +348,11 @@ internal class CastHandoffManager(
                 base.mediaMetadata
                     .buildUpon()
                     .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                    .setArtist(
+                        listOfNotNull(base.mediaMetadata.artist, stream.qualityLabel)
+                            .joinToString(" · ")
+                            .ifEmpty { null },
+                    )
                     .build(),
             ).build()
     }

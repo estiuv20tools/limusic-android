@@ -31,6 +31,8 @@ data class CastReceiver(
     val id: String,
     val name: String,
     val isConnected: Boolean,
+    /** How it is reached ("Google Cast", "DLNA"), shown under the name. */
+    val protocol: String? = null,
 )
 
 /** The receivers on the network, plus the two things a picker does with them. */

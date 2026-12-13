@@ -18,16 +18,25 @@ import kotlinx.coroutines.flow.lastOrNull
  * Cast playback is audio-only: video-prefixed media ids are stripped and only audio
  * formats are used.
  */
+/** Turns a media id into a URL a network receiver can fetch by itself. */
+internal interface RemoteStreamResolver {
+    suspend fun resolve(mediaId: String): CastStreamResolver.ResolvedStream?
+
+    suspend fun invalidate(mediaId: String)
+}
+
 internal class CastStreamResolver(
     private val streamRepository: StreamRepository,
     private val dataStoreManager: DataStoreManager,
-) {
+) : RemoteStreamResolver {
     internal data class ResolvedStream(
         val url: String,
         val mimeType: String,
+        /** Human-readable format of [url], such as "Opus 138 kbps"; null when unknown. */
+        val qualityLabel: String? = null,
     )
 
-    suspend fun resolve(mediaId: String): ResolvedStream? {
+    override suspend fun resolve(mediaId: String): ResolvedStream? {
         val videoId = mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO)
         streamRepository.getNewFormat(videoId).lastOrNull()?.let { format ->
             val cachedUrl = format.audioUrl
@@ -35,7 +44,11 @@ internal class CastStreamResolver(
                 val is403 = streamRepository.is403Url(cachedUrl).firstOrNull() != false
                 if (!is403) {
                     Logger.d(TAG, "Resolved $videoId from cached format")
-                    return ResolvedStream(cachedUrl, normalizeMimeType(format.mimeType))
+                    return ResolvedStream(
+                        cachedUrl,
+                        normalizeMimeType(format.mimeType),
+                        castQualityLabel(format.codecs, format.bitrate),
+                    )
                 }
             }
         }
@@ -47,12 +60,16 @@ internal class CastStreamResolver(
                     isDownloading = false,
                     isVideo = false,
                 ).lastOrNull() ?: return null
-        val mimeType = streamRepository.getNewFormat(videoId).lastOrNull()?.mimeType
+        val format = streamRepository.getNewFormat(videoId).lastOrNull()
         Logger.d(TAG, "Resolved $videoId from fresh extraction")
-        return ResolvedStream(freshUrl, normalizeMimeType(mimeType))
+        return ResolvedStream(
+            freshUrl,
+            normalizeMimeType(format?.mimeType),
+            castQualityLabel(format?.codecs, format?.bitrate),
+        )
     }
 
-    suspend fun invalidate(mediaId: String) {
+    override suspend fun invalidate(mediaId: String) {
         streamRepository.invalidateFormat(mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO))
     }
 
@@ -69,4 +86,20 @@ internal class CastStreamResolver(
         /** Default Media Receiver renders song metadata correctly only with an audio MIME type. */
         private const val DEFAULT_AUDIO_MIME_TYPE = "audio/mp4"
     }
+}
+
+/** WiiM Home shows no quality badge for Cast sessions, so the format travels as plain text. */
+internal fun castQualityLabel(
+    codecs: String?,
+    bitrate: Int?,
+): String? {
+    val codec =
+        when {
+            codecs == null -> null
+            codecs.contains("opus", ignoreCase = true) -> "Opus"
+            codecs.contains("mp4a", ignoreCase = true) -> "AAC"
+            else -> null
+        }
+    val kbps = bitrate?.takeIf { it > 0 }?.let { "${(it + 500) / 1000} kbps" }
+    return listOfNotNull(codec, kbps).joinToString(" ").ifEmpty { null }
 }

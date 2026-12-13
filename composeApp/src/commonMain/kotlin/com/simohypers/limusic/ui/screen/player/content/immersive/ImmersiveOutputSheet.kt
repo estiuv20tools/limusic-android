@@ -1,5 +1,6 @@
 package com.simohypers.limusic.ui.screen.player.content.immersive
 
+import com.simohypers.limusic.expect.ui.RemoteVolumeSlider
 import com.simohypers.limusic.ui.theme.rounded
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -48,6 +49,7 @@ import com.simohypers.limusic.domain.data.player.GenericCastState
 import com.simohypers.limusic.domain.mediaservice.handler.MediaPlayerHandler
 import com.simohypers.limusic.Platform
 import com.simohypers.limusic.expect.ui.DeviceVolumeController
+import com.simohypers.limusic.expect.ui.RemoteVolumeKeys
 import com.simohypers.limusic.expect.ui.rememberCastReceivers
 import com.simohypers.limusic.getPlatform
 import com.simohypers.limusic.ui.component.SurfaceDarkColors
@@ -149,6 +151,7 @@ internal fun ImmersiveOutputSheet(
             colors = CardDefaults.cardColors().copy(containerColor = colors.container),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                RemoteVolumeKeys()
                 Spacer(modifier = Modifier.height(5.dp))
                 Box(
                     modifier =
@@ -200,7 +203,11 @@ internal fun ImmersiveOutputSheet(
                         OutputRow(
                             icon = LimusicIcons.MusicCast,
                             name = receiver.name,
-                            status = if (receiver.isConnected) stringResource(Res.string.audio_output_playing_here) else null,
+                            status =
+                                listOfNotNull(
+                                    receiver.protocol,
+                                    if (receiver.isConnected) stringResource(Res.string.audio_output_playing_here) else null,
+                                ).joinToString(" · ").ifEmpty { null },
                             selected = receiver.isConnected,
                             colors = colors,
                             onClick = { if (!receiver.isConnected) cast.connect(receiver.id) },
@@ -245,6 +252,7 @@ internal fun ImmersiveOutputSheet(
                         )
                     }
                 }
+                RemoteVolumeSlider(colors.content, Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
                 deviceVolumeController?.let { controller ->
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),

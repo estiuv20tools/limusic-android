@@ -70,7 +70,7 @@ kotlin {
             api(projects.media3Ui)
 
             // Google Cast (gated: real SDK for full builds, no-op stub for FOSS builds)
-            implementation(projects.castEmpty)
+            implementation(project(if (providers.gradleProperty("wiimPoc").orNull == "true") ":cast" else ":cast-empty"))
 
             // Listen Together QR codes: ZXing draws and reads them, CameraX feeds the scanner.
             // Not ML Kit or Google's code scanner, which are proprietary.

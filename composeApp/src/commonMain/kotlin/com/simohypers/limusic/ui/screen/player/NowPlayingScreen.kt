@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.kmpalette.rememberPaletteState
+import com.simohypers.limusic.expect.ui.RemoteVolumeKeys
 import com.simohypers.limusic.common.Config.MAIN_PLAYER
 import com.simohypers.limusic.domain.manager.DataStoreManager
 import com.simohypers.limusic.domain.mediaservice.handler.MediaPlayerHandler
@@ -235,6 +236,7 @@ fun NowPlayingScreen(
                 },
             )
             BusyPill(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp))
+            RemoteVolumeKeys()
         }
     }
 }

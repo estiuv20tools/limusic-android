@@ -79,5 +79,5 @@ dependencies {
     implementation(libs.androidx.media)
 
     // Google Cast (gated: real SDK for full builds, no-op stub for FOSS builds)
-    implementation(projects.castEmpty)
+    implementation(project(if (providers.gradleProperty("wiimPoc").orNull == "true") ":cast" else ":cast-empty"))
 }

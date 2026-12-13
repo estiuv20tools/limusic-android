@@ -21,6 +21,12 @@ interface StreamRepository {
         muxed: Boolean = false, // m3u8 or mp4 (both contain audio and video)
     ): Flow<String?>
 
+    /** An AAC (itag 140) URL for a network renderer. Never written to the format cache. */
+    fun getAacStream(
+        dataStoreManager: DataStoreManager,
+        videoId: String,
+    ): Flow<String?>
+
     /**
      * The watch-history ping for a play; emits the HTTP status, 0 on failure. With [params] it is
      * a watch-time report to the play's watch-time URL ([com.simohypers.limusic.domain.mediaservice.WatchTime]).

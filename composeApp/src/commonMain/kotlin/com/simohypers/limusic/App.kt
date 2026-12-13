@@ -1,5 +1,6 @@
 package com.simohypers.limusic
 
+import com.simohypers.limusic.expect.ui.RemoteVolumeKeys
 import com.simohypers.limusic.data.spotify.LinkKind
 import com.simohypers.limusic.data.spotify.SpotifyReader
 import com.simohypers.limusic.ui.navigation.destination.library.SpotifyImportDestination
@@ -586,6 +587,8 @@ fun App(
                 }
 
                 SharePrompt()
+
+                RemoteVolumeKeys()
 
                 // The fade and the pause are the whole ending; this only resets the timer to off.
                 LaunchedEffect(sleepTimerState.isDone) {

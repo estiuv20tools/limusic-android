@@ -649,6 +649,8 @@ internal class CrossfadeExoPlayerAdapter(
     /** Set by CastHandoffManager: (playlistIndex, startPositionMs, playWhenReady) -> load on receiver. */
     internal var castPlaybackRouter: ((Int, Long, Boolean) -> Unit)? = null
 
+    internal fun isRemotePlayer(player: Player): Boolean = castRemotePlayer === player
+
     internal fun setCastActive(
         remotePlayer: Player?,
         deviceName: String?,
@@ -656,6 +658,7 @@ internal class CrossfadeExoPlayerAdapter(
         if (remotePlayer != null) {
             if (castRemotePlayer === remotePlayer) return
             castRemotePlayer = remotePlayer
+            remoteDeviceName = deviceName
             Logger.i(TAG, "Cast session active on ${deviceName ?: "unknown device"} — local playback suspended")
             coroutineScope.launch {
                 // Kill anything that makes local noise or wastes battery while remote.
@@ -675,6 +678,13 @@ internal class CrossfadeExoPlayerAdapter(
             Logger.i(TAG, "Cast session ended — back to local playback")
             listeners.forEach { it.onCastStateChanged(GenericCastState.NOT_CASTING) }
         }
+    }
+
+    private var remoteDeviceName: String? = null
+
+    internal fun notifyRemoteQuality(quality: String?) {
+        if (!isCastActive) return
+        listeners.forEach { it.onCastStateChanged(GenericCastState(isRemote = true, deviceName = remoteDeviceName, quality = quality)) }
     }
 
     /** Remote queue advanced — keep the local playlist pointer and UI in sync. */

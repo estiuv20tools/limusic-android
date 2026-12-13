@@ -1,5 +1,19 @@
 package com.simohypers.limusic.ui.component
 
+import com.simohypers.limusic.ui.screen.player.content.immersive.AudioOutputSheetHost
+import com.simohypers.limusic.ui.theme.typo
+import com.simohypers.limusic.ui.icon.Speaker
+import com.simohypers.limusic.domain.data.player.GenericCastState
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -50,5 +64,44 @@ fun PlayingOnLabel(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** The quality sent and the speaker it went to, above the title; the speaker chip opens the outputs. */
+@Composable
+fun RemoteOutputChips(
+    castState: GenericCastState,
+    modifier: Modifier = Modifier,
+) {
+    val device = castState.deviceName?.takeIf { castState.isRemote } ?: return
+    var choosing by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        castState.quality?.let { OutputChip(it) }
+        OutputChip(device, Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).clickable { choosing = true }, speaker = true)
+    }
+    if (choosing) {
+        AudioOutputSheetHost(castState = castState, onDismiss = { choosing = false })
+    }
+}
+
+@Composable
+private fun OutputChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    speaker: Boolean = false,
+) {
+    val color = MaterialTheme.colorScheme.onBackground
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (speaker) {
+            Icon(LimusicIcons.Speaker, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = typo().bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

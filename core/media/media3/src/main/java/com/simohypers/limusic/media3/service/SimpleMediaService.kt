@@ -86,9 +86,9 @@ internal class SimpleMediaService :
         }
     }
 
-    // Only the isolated classic-media debug APK uses the queue projection.
+    // Both classic-media test apps expose the full queue to Android Auto.
     private val localSessionPlayer: Player by lazy {
-        if (packageName == "com.limusic.android.queuelab") {
+        if (packageName == "com.limusic.android.queuelab" || packageName == "com.limusic.android.wiimlab") {
             QueueSessionPlayer(player, simpleMediaServiceHandler, serviceScope)
         } else {
             player

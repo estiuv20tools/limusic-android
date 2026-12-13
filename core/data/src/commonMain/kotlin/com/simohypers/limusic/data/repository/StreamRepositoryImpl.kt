@@ -265,6 +265,26 @@ internal class StreamRepositoryImpl(
                 }
         }.flowOn(Dispatchers.IO)
 
+    override fun getAacStream(
+        dataStoreManager: DataStoreManager,
+        videoId: String,
+    ): Flow<String?> =
+        flow {
+            youTube
+                .player(videoId, preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first())
+                .onSuccess { data ->
+                    val format =
+                        data.second.streamingData
+                            ?.adaptiveFormats
+                            ?.firstOrNull { it.itag == 140 && !it.url.isNullOrEmpty() }
+                    Logger.i("Stream", "$videoId: for DLNA, ${data.third}, ${if (format == null) "no AAC" else "itag 140"}")
+                    emit(format?.url?.let { "$it&cpn=${data.first.orEmpty()}&range=0-${format.contentLength ?: 10000000}" })
+                }.onFailure {
+                    Logger.w("Stream", "getAacStream $videoId: ${it.message}")
+                    emit(null)
+                }
+        }.flowOn(Dispatchers.IO)
+
     override fun initPlayback(
         playback: String,
         cpn: String,

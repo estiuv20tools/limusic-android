@@ -1,5 +1,6 @@
 package com.simohypers.limusic.ui.screen.player.content
 
+import com.simohypers.limusic.ui.component.RemoteOutputChips
 import com.simohypers.limusic.ui.screen.player.content.immersive.CoverLyricLine
 import com.simohypers.limusic.ui.theme.rounded
 import androidx.compose.animation.expandVertically
@@ -369,6 +370,10 @@ private fun PlayerView(
                 }
                 CoverLyricLine(state, typo().labelSmall, MaterialTheme.colorScheme.onBackground, Modifier.padding(horizontal = GUTTER))
                 Spacer(Modifier.height(14.dp))
+            }
+            if (state.castState.isRemote) {
+                RemoteOutputChips(state.castState, Modifier.padding(horizontal = GUTTER))
+                Spacer(Modifier.height(10.dp))
             }
             TitleRow(state, actions)
             Spacer(Modifier.height(if (state.isShort) 8.dp else 16.dp))

@@ -51,3 +51,17 @@ fun selectCastRoute(
 fun stopCasting(context: Context) {
     // No-op: Google Cast is not available in this build flavor.
 }
+
+fun isCastVolumeAvailable(context: Context): Boolean = false
+
+fun stepCastVolume(
+    context: Context,
+    direction: Int,
+): Pair<String, Float>? = null
+
+fun castVolume(context: Context): Float? = null
+
+fun setCastVolume(
+    context: Context,
+    fraction: Float,
+) = Unit

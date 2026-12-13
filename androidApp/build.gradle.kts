@@ -30,13 +30,14 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val queuePoc = providers.gradleProperty("queuePoc").orNull == "true"
+val wiimPoc = providers.gradleProperty("wiimPoc").orNull == "true"
+val queuePoc = wiimPoc || providers.gradleProperty("queuePoc").orNull == "true"
 
 android {
     if (queuePoc) {
         sourceSets.getByName("debug").apply {
             manifest.srcFile("src/queuePoc/AndroidManifest.xml")
-            res.srcDir("src/queuePoc/res")
+            res.srcDir(if (wiimPoc) "src/wiimPoc/res" else "src/queuePoc/res")
         }
     }
     val abis = arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -105,7 +106,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            if (queuePoc) applicationIdSuffix = ".queuelab"
+            if (queuePoc) applicationIdSuffix = if (wiimPoc) ".wiimlab" else ".queuelab"
             signingConfig = signingConfigs.findByName("limusic") ?: signingConfigs.getByName("debug")
         }
     }

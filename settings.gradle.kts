@@ -49,6 +49,10 @@ include(
     ":listenTogether",
 )
 
+if (providers.gradleProperty("wiimPoc").orNull == "true") {
+    include(":cast")
+}
+
 // core modules
 project(":common").projectDir = File(coreDir, "common")
 project(":data").projectDir = File(coreDir, "data")
