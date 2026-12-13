@@ -22,12 +22,23 @@ data class DlnaDevice(
     /** RenderingControl, where the speaker's volume lives; null when the renderer has none. */
     val renderingUrl: String? = null,
     val kind: DlnaKind = DlnaKind.SPEAKER,
+    /** LinkPlay's own PlayQueue service (WiiM): the renderer keeps a list and moves through it. */
+    val queueUrl: String? = null,
+)
+
+data class QueueTrack(
+    val url: String,
+    val title: String,
+    val artist: String,
+    val artworkUrl: String?,
 )
 
 /** The few pieces of UPnP AV this app speaks: SSDP search, device description, AVTransport SOAP. */
 internal object DlnaProtocol {
     private const val SERVICE = "urn:schemas-upnp-org:service:AVTransport:1"
     private const val RENDERING = "urn:schemas-upnp-org:service:RenderingControl:1"
+    private const val PLAY_QUEUE = "urn:schemas-wiimu-com:service:PlayQueue:1"
+    const val QUEUE_NAME = "LiMusic"
     private const val TARGET = "urn:schemas-upnp-org:device:MediaRenderer:1"
 
     /** Blocking. Returns the description URLs that answered within [listenMs]. */
@@ -83,7 +94,7 @@ internal object DlnaProtocol {
         }
         val transport = controls[SERVICE] ?: return null
         val kind = kindOf(listOfNotNull(root.text("modelDescription"), root.text("modelName"), name).joinToString(" "))
-        return DlnaDevice(root.text("UDN") ?: location, name, transport, controls[RENDERING], kind)
+        return DlnaDevice(root.text("UDN") ?: location, name, transport, controls[RENDERING], kind, controls[PLAY_QUEUE])
     }
 
     /** From the renderer's own words, e.g. "Samsung TV DMR" or "WiiM Pro Receiver". */
@@ -117,16 +128,77 @@ internal object DlnaProtocol {
         arguments: String = "",
     ): String = call(device.controlUrl, SERVICE, name, arguments)
 
+    /** The PlayList document CreateQueue and the append take. Worked out against a WiiM; undocumented. */
+    fun queueXml(tracks: List<QueueTrack>): String =
+        "<?xml version=\"1.0\"?><PlayList><ListName>$QUEUE_NAME</ListName><ListInfo><Radio>0</Radio>" +
+            "<SourceName>$QUEUE_NAME</SourceName><TrackNumber>${tracks.size}</TrackNumber><SearchUrl></SearchUrl>" +
+            "<Quality>0</Quality></ListInfo><Tracks>" +
+            tracks
+                .mapIndexed { i, t ->
+                    "<Track${i + 1}><Source>$QUEUE_NAME</Source><URL>${escape(t.url)}</URL><Id>0</Id><Key></Key>" +
+                        "<Metadata>${escape(didl(t.url, t.title, t.artist, t.artworkUrl))}</Metadata></Track${i + 1}>"
+                }.joinToString("") +
+            "</Tracks></PlayList>"
+
+    /** Blocking. Replaces the list; a renderer that is already playing it starts on the new first track. */
+    fun createQueue(
+        device: DlnaDevice,
+        tracks: List<QueueTrack>,
+    ) = queue(device, "CreateQueue", "<QueueContext>${escape(queueXml(tracks))}</QueueContext>")
+
+    /** Blocking. Adds to the end without touching what is playing (the plain append fails on a WiiM). */
+    fun appendQueue(
+        device: DlnaDevice,
+        tracks: List<QueueTrack>,
+    ) = queue(
+        device,
+        "AppendTracksInQueueEx",
+        "<QueueContext>${escape(queueXml(tracks))}</QueueContext>" +
+            "<Direction>0</Direction><StartIndex>1</StartIndex><Play>0</Play><Action></Action>",
+    )
+
+    /** Blocking. [position] counts from 1. */
+    fun playQueue(
+        device: DlnaDevice,
+        position: Int,
+    ) = queue(device, "PlayQueueWithIndex", "<QueueName>$QUEUE_NAME</QueueName><Index>$position</Index>")
+
+    /** Blocking. [position] counts from 1. */
+    fun removeFromQueue(
+        device: DlnaDevice,
+        position: Int,
+    ) = queue(
+        device,
+        "RemoveTracksInQueue",
+        "<QueueName>$QUEUE_NAME</QueueName><RangStart>$position</RangStart><RangEnd>$position</RangEnd><Action></Action>",
+    )
+
+    /** Repeats the current song or nothing; repeating the whole queue stays with the app. */
+    fun setQueueRepeatOne(
+        device: DlnaDevice,
+        one: Boolean,
+    ) = queue(device, "SetQueueLoopMode", "<LoopMode>${if (one) 1 else 4}</LoopMode>")
+
+    private fun queue(
+        device: DlnaDevice,
+        name: String,
+        arguments: String,
+    ) {
+        val url = device.queueUrl ?: return
+        call(url, PLAY_QUEUE, name, arguments, instance = false)
+    }
+
     private fun call(
         controlUrl: String,
         service: String,
         name: String,
         arguments: String,
+        instance: Boolean = true,
     ): String {
         val body =
             "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
-                "<u:$name xmlns:u=\"$service\"><InstanceID>0</InstanceID>$arguments</u:$name></s:Body></s:Envelope>"
+                "<u:$name xmlns:u=\"$service\">${if (instance) "<InstanceID>0</InstanceID>" else ""}$arguments</u:$name></s:Body></s:Envelope>"
         return request(URL(controlUrl), body, "\"$service#$name\"")
     }
 

@@ -19,12 +19,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 /**
  * A DLNA renderer seen as a Media3 [Player], so the Cast queue handoff can drive it unchanged.
@@ -65,6 +67,8 @@ internal class DlnaPlayer(
         val device: DlnaDevice,
         val mediaId: String,
         val url: String,
+        /** The renderer's list, as (media id, url), when it holds one. */
+        val queue: List<Pair<String, String>> = emptyList(),
     )
 
     private val store = context.getSharedPreferences("dlna_session", Context.MODE_PRIVATE)
@@ -75,6 +79,7 @@ internal class DlnaPlayer(
         val url: String,
         val playing: Boolean,
         val positionMs: Long,
+        val queue: List<Pair<String, String>>,
     )
 
     private var adoption: Adoption? = null
@@ -86,7 +91,11 @@ internal class DlnaPlayer(
         val mediaId = store.getString("media", null) ?: return null
         val url = store.getString("url", null) ?: return null
         val kind = DlnaKind.entries.firstOrNull { it.name == store.getString("kind", null) } ?: DlnaProtocol.kindOf(name)
-        return Session(DlnaDevice(id, name, controlUrl, store.getString("rendering", null), kind), mediaId, url)
+        val rows = JSONArray(store.getString("list", "[]"))
+        val list = (0 until rows.length()).map { rows.getJSONArray(it).run { getString(0) to getString(1) } }
+        val device =
+            DlnaDevice(id, name, controlUrl, store.getString("rendering", null), kind, store.getString("queue", null))
+        return Session(device, mediaId, url, list)
     }
 
     fun forgetSession() = store.edit().clear().apply()
@@ -104,6 +113,8 @@ internal class DlnaPlayer(
         .putString("kind", target.kind.name)
         .putString("media", mediaId)
         .putString("url", url)
+        .putString("queue", target.queueUrl)
+        .putString("list", JSONArray(remote.map { JSONArray(listOf(it.mediaId, it.url)) }).toString())
         .apply()
 
     /** Reconnects to a renderer still playing [session], without sending it anything. */
@@ -112,9 +123,25 @@ internal class DlnaPlayer(
         playing: Boolean,
         positionMs: Long,
     ) {
-        adoption = Adoption(session.mediaId, session.url, playing, positionMs)
+        adoption = Adoption(session.mediaId, session.url, playing, positionMs, session.queue)
         connect(session.device)
     }
+
+    /** One row of the list the renderer holds, kept as its exact mirror. [uid] is -1 until an entry claims it. */
+    private class Remote(
+        var uid: Long,
+        val mediaId: String,
+        val url: String,
+    )
+
+    private var remote = mutableListOf<Remote>()
+
+    /** The renderer's list is built but nothing has asked it to play it yet. */
+    private var needsStart = false
+    private var stoppedPolls = 0
+
+    /** True when the renderer can hold a list of its own (WiiM). */
+    val usesQueue: Boolean get() = device?.queueUrl != null
 
     private var entries = listOf<Entry>()
     private var index = 0
@@ -169,6 +196,8 @@ internal class DlnaPlayer(
         device = null
         adoption = null
         forgetSession()
+        remote = mutableListOf()
+        needsStart = false
         entries = emptyList()
         index = 0
         prepared = false
@@ -229,7 +258,35 @@ internal class DlnaPlayer(
         index: Int,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<*> {
-        entries = entries.toMutableList().apply { addAll(index, mediaItems.map { Entry(nextUid++, it) }) }
+        val added = mediaItems.map { Entry(nextUid++, it) }
+        entries = entries.toMutableList().apply { addAll(index, added) }
+        val target = device
+        if (target != null && usesQueue && prepared) onQueue(target) { added.forEach { push(target, it) } }
+        return done()
+    }
+
+    override fun handleRemoveMediaItems(
+        fromIndex: Int,
+        toIndex: Int,
+    ): ListenableFuture<*> {
+        val removed = entries.subList(fromIndex, toIndex).map { it.uid }.toSet()
+        val tail = toIndex >= entries.size
+        entries = entries.filterNot { it.uid in removed }
+        if (index >= toIndex) index -= toIndex - fromIndex
+        index = index.coerceIn(0, maxOf(0, entries.lastIndex))
+        val target = device
+        if (target != null && usesQueue) {
+            onQueue(target) {
+                for (row in remote.indices.reversed()) {
+                    // Cutting the end also cuts what an earlier run of the app left after it.
+                    if (remote[row].uid in removed || (tail && remote[row].uid < 0)) {
+                        DlnaProtocol.removeFromQueue(target, row + 1)
+                        remote.removeAt(row)
+                    }
+                }
+                rememberCurrent(target)
+            }
+        }
         return done()
     }
 
@@ -246,7 +303,15 @@ internal class DlnaPlayer(
         askedAt = SystemClock.elapsedRealtime()
         val target = device
         if (target != null && prepared && loadedUid >= 0) {
-            if (playWhenReady) send(target, "Play", "<Speed>1</Speed>") else send(target, "Pause")
+            val row = remote.indexOfFirst { it.uid == loadedUid }
+            if (playWhenReady && needsStart && row >= 0) {
+                needsStart = false
+                onQueue(target) { DlnaProtocol.playQueue(target, row + 1) }
+            } else if (playWhenReady) {
+                send(target, "Play", "<Speed>1</Speed>")
+            } else {
+                send(target, "Pause")
+            }
         }
         return done()
     }
@@ -272,12 +337,17 @@ internal class DlnaPlayer(
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
         repeat = repeatMode
+        val target = device
+        if (target != null && usesQueue) {
+            onQueue(target) { DlnaProtocol.setQueueRepeatOne(target, repeatMode == Player.REPEAT_MODE_ONE) }
+        }
         return done()
     }
 
     override fun handleStop(): ListenableFuture<*> {
         prepared = false
         loadedUid = -1
+        remote = mutableListOf()
         loadJob?.cancel()
         state = Player.STATE_IDLE
         device?.let { send(it, "Stop") }
@@ -311,6 +381,22 @@ internal class DlnaPlayer(
             playWhenReady = adopted.playing
             state = Player.STATE_READY
             setPosition(adopted.positionMs)
+            needsStart = false
+            remote = adopted.queue.map { Remote(-1, it.first, it.second) }.toMutableList()
+            val row = remote.indexOfFirst { it.url == adopted.url }
+            if (row >= 0) {
+                remote[row].uid = entry.uid
+                // Songs already played are dropped, so every earlier row has an entry to follow.
+                if (row > 0) {
+                    onQueue(target) {
+                        repeat(row) {
+                            DlnaProtocol.removeFromQueue(target, 1)
+                            remote.removeAt(0)
+                        }
+                        rememberCurrent(target)
+                    }
+                }
+            }
             return
         }
         loadedUid = entry.uid
@@ -330,10 +416,14 @@ internal class DlnaPlayer(
                 metadata.artworkUri?.toString(),
             )
         pendingSeekMs = seekTo
-        loadedUrl = url
-        remember(target, entry.item.mediaId, url)
         ownsRenderer = false
         foreignPolls = 0
+        if (usesQueue) {
+            loadFromQueue(target, entry)
+            return
+        }
+        loadedUrl = url
+        remember(target, entry.item.mediaId, url)
         loadJob =
             scope.launch {
                 try {
@@ -359,6 +449,129 @@ internal class DlnaPlayer(
             }
     }
 
+    private fun track(entry: Entry): QueueTrack? {
+        val url = entry.item.localConfiguration?.uri?.toString() ?: return null
+        val metadata = entry.item.mediaMetadata
+        return QueueTrack(url, metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(), metadata.artworkUri?.toString())
+    }
+
+    /** Plays [entry] out of the renderer's list, building the list first when it is not on it. */
+    private fun loadFromQueue(
+        target: DlnaDevice,
+        entry: Entry,
+    ) {
+        loadedUrl = remote.firstOrNull { it.uid == entry.uid }?.url ?: track(entry)?.url.orEmpty()
+        stoppedPolls = 0
+        loadJob =
+            scope.launch {
+                try {
+                    mutate {
+                        var row = remote.indexOfFirst { it.uid == entry.uid }
+                        if (row < 0) {
+                            val rows = entries.dropWhile { it.uid != entry.uid }.mapNotNull { e -> track(e)?.let { e to it } }
+                            DlnaProtocol.createQueue(target, rows.map { it.second })
+                            remote = rows.map { (e, t) -> Remote(e.uid, e.item.mediaId, t.url) }.toMutableList()
+                            row = 0
+                        }
+                        loadedUrl = remote[row].url
+                        needsStart = !playWhenReady
+                        if (playWhenReady) {
+                            DlnaProtocol.playQueue(target, row + 1)
+                            // The renderer may still be looping from another app.
+                            DlnaProtocol.setQueueRepeatOne(target, repeat == Player.REPEAT_MODE_ONE)
+                        } else {
+                            // A renderer that was already playing the old list starts the new one by itself.
+                            runCatching { DlnaProtocol.action(target, "Pause") }
+                        }
+                        rememberCurrent(target)
+                    }
+                    if (!playWhenReady) {
+                        state = Player.STATE_READY
+                        invalidateState()
+                        return@launch
+                    }
+                    delay(START_TIMEOUT_MS)
+                    if (!started && playWhenReady) fail("renderer did not start the queue")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail("${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+    }
+
+    /** Adds [entry] to the renderer's list, or claims the row an earlier run already put there. */
+    private fun push(
+        target: DlnaDevice,
+        entry: Entry,
+    ) {
+        if (remote.isEmpty() || remote.any { it.uid == entry.uid }) return
+        val row = remote.indexOfLast { it.uid >= 0 } + 1
+        if (row < remote.size) {
+            if (remote[row].mediaId == entry.item.mediaId) {
+                remote[row].uid = entry.uid
+                return
+            }
+            // The queue changed since: what was left after this point is stale.
+            while (remote.size > row) {
+                DlnaProtocol.removeFromQueue(target, remote.size)
+                remote.removeAt(remote.lastIndex)
+            }
+        }
+        val track = track(entry) ?: return
+        DlnaProtocol.appendQueue(target, listOf(track))
+        remote.add(Remote(entry.uid, entry.item.mediaId, track.url))
+        rememberCurrent(target)
+    }
+
+    /** One change to the renderer's list and its mirror at a time, never cut half way. */
+    private suspend fun mutate(change: () -> Unit) =
+        commands.withLock { withContext(NonCancellable + Dispatchers.IO) { change() } }
+
+    private fun onQueue(
+        target: DlnaDevice,
+        change: () -> Unit,
+    ) {
+        scope.launch {
+            try {
+                mutate { if (device?.id == target.id) change() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(TAG, "Queue change failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun rememberCurrent(target: DlnaDevice) {
+        val current = remote.firstOrNull { it.uid == loadedUid } ?: return
+        remember(target, current.mediaId, current.url)
+    }
+
+    /** The renderer moved along its list by itself, or from its own app: move with it. */
+    private fun follow(
+        trackUri: String,
+        positionMs: Long,
+    ) {
+        if (!usesQueue || !ownsRenderer || trackUri == loadedUrl) return
+        val now = remote.indexOfFirst { it.uid == loadedUid }
+        val after = remote.drop(now + 1).firstOrNull { it.url == trackUri }
+        val row = after ?: remote.lastOrNull { it.url == trackUri } ?: return
+        val at = entries.indexOfFirst { it.uid == row.uid }
+        if (at < 0) return
+        Logger.i(TAG, "Renderer moved to another track of the queue")
+        index = at
+        loadedUid = row.uid
+        loadedUrl = row.url
+        started = true
+        durationMs = 0
+        pendingSeekMs = 0
+        foreignPolls = 0
+        setPosition(positionMs)
+        device?.let { rememberCurrent(it) }
+        invalidateState()
+    }
+
     private suspend fun poll(target: DlnaDevice) {
         while (scope.isActive) {
             delay(1000)
@@ -369,10 +582,29 @@ internal class DlnaPlayer(
                 val position = withContext(Dispatchers.IO) { DlnaProtocol.action(target, "GetPositionInfo") }
                 // A new track or another device took over while we were asking.
                 if (uid != loadedUid || device?.id != target.id) continue
-                if (takenOver(DlnaProtocol.value(position, "TrackURI").orEmpty())) {
+                val trackUri = DlnaProtocol.value(position, "TrackURI").orEmpty()
+                follow(trackUri, DlnaProtocol.parseTime(DlnaProtocol.value(position, "RelTime")))
+                // A track we do not know, after the renderer had confirmed ours.
+                val unknown = ownsRenderer && trackUri != loadedUrl && remote.none { it.url == trackUri }
+                var medium: String? = null
+                if (unknown && usesQueue) {
+                    // A renderer with a list says which list it plays from; ours is never "another source".
+                    val info = withContext(Dispatchers.IO) { DlnaProtocol.action(target, "GetInfoEx") }
+                    if (uid != loadedUid || device?.id != target.id) continue
+                    medium = DlnaProtocol.value(info, "PlayMedium")
+                    if (DlnaProtocol.value(info, "TrackSource") == DlnaProtocol.QUEUE_NAME) {
+                        Logger.w(TAG, "Unknown track in our own list (medium $medium)")
+                        foreignPolls = 0
+                        continue
+                    }
+                }
+                if (takenOver(trackUri)) {
+                    Logger.i(TAG, "Foreign source: medium $medium, scheme ${trackUri.substringBefore(':', "none")}")
                     letGo()
                     continue
                 }
+                // Never read state or position from a track that is not ours.
+                if (unknown) continue
                 apply(
                     DlnaProtocol.value(info, "CurrentTransportState"),
                     DlnaProtocol.parseTime(DlnaProtocol.value(position, "RelTime")),
@@ -393,6 +625,8 @@ internal class DlnaPlayer(
             foreignPolls = 0
             return false
         }
+        // A song of our own list that no entry has claimed yet.
+        if (remote.any { it.url == trackUri }) return false
         // Two polls in a row, and only once the renderer has echoed our URL back: otherwise a
         // renderer that rewrites URLs would look taken over from the start.
         if (ownsRenderer) foreignPolls++
@@ -416,6 +650,7 @@ internal class DlnaPlayer(
         if (duration > 0) durationMs = duration
         when (transport) {
             "PLAYING" -> {
+                stoppedPolls = 0
                 // Right after a pause the renderer can still say PLAYING.
                 if (started && !playWhenReady && !justAsked()) playWhenReady = true
                 if (!started && pendingSeekMs > 0) {
@@ -437,6 +672,9 @@ internal class DlnaPlayer(
 
             "STOPPED" -> {
                 if (!started) return
+                // Between two songs of a list the renderer can say STOPPED for a moment.
+                val more = usesQueue && remote.indexOfFirst { it.uid == loadedUid } in 0 until remote.lastIndex
+                if (more && ++stoppedPolls < 3) return
                 val reachedEnd = durationMs <= 0 || currentPositionEstimate() >= durationMs - END_MARGIN_MS
                 started = false
                 if (reachedEnd) {

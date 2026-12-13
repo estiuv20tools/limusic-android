@@ -135,4 +135,128 @@ class DlnaPlayerTest {
         assertFalse(player.playWhenReady)
         assertTrue(asked.none { it == "Play" || it == "Pause" || it == "Stop" })
     }
+
+    @Test
+    fun handsAListToARendererThatKeepsOneAndFollowsIt() {
+        var shownUri = "http://example.test/a"
+        val asked = CopyOnWriteArrayList<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/control") { exchange ->
+            asked += exchange.requestHeaders.getFirst("SOAPACTION").substringAfter('#').trim('"')
+            val body =
+                "<a><CurrentTransportState>PLAYING</CurrentTransportState><TrackURI>$shownUri</TrackURI>" +
+                    "<TrackSource>${DlnaProtocol.QUEUE_NAME}</TrackSource></a>"
+            exchange.sendResponseHeaders(200, body.toByteArray().size.toLong())
+            exchange.responseBody.use { it.write(body.toByteArray()) }
+        }
+        server.start()
+        val scope = CoroutineScope(Dispatchers.Main)
+        var takenOver = false
+        val player = DlnaPlayer(RuntimeEnvironment.getApplication(), scope) { takenOver = true }
+        val control = "http://127.0.0.1:${server.address.port}/control"
+
+        fun song(id: String) =
+            MediaItem
+                .Builder()
+                .setMediaId(id)
+                .setUri("http://example.test/$id")
+                .build()
+
+        fun runFor(
+            ms: Long,
+            done: () -> Boolean = { false },
+        ) {
+            val deadline = System.currentTimeMillis() + ms
+            while (!done() && System.currentTimeMillis() < deadline) {
+                shadowOf(player.applicationLooper).idleFor(Duration.ofMillis(100))
+                Thread.sleep(20)
+            }
+        }
+
+        player.connect(DlnaDevice("uuid:1", "Sala", control, queueUrl = control))
+        player.setMediaItem(song("a"))
+        player.playWhenReady = true
+        player.prepare()
+        runFor(5_000) { player.isPlaying }
+        player.addMediaItem(song("b"))
+        player.addMediaItem(song("c"))
+        runFor(3_000) { asked.count { it == "AppendTracksInQueueEx" } == 2 }
+        assertEquals(listOf("CreateQueue", "PlayQueueWithIndex"), asked.filter { it == "CreateQueue" || it == "PlayQueueWithIndex" })
+        assertEquals(2, asked.count { it == "AppendTracksInQueueEx" })
+        assertEquals(listOf("a", "b", "c"), player.savedSession()?.queue?.map { it.first })
+
+        // The speaker's own "next" button.
+        shownUri = "http://example.test/b"
+        runFor(5_000) { player.currentMediaItemIndex == 1 }
+        assertEquals("b", player.currentMediaItem?.mediaId)
+
+        // Skipping in the app plays that row of the list, without building another.
+        asked.clear()
+        shownUri = "http://example.test/c"
+        player.seekTo(2, 0)
+        runFor(2_000)
+        assertTrue(asked.contains("PlayQueueWithIndex"))
+        assertFalse(asked.contains("CreateQueue"))
+
+        // An address it does not know, but still out of its own list: not another source.
+        shownUri = "http://example.test/somewhere-else"
+        runFor(4_000) { takenOver }
+        assertTrue(asked.contains("GetInfoEx"))
+        assertFalse(takenOver)
+        shownUri = "http://example.test/c"
+
+        asked.clear()
+        player.removeMediaItems(2, 3)
+        runFor(3_000) { asked.contains("RemoveTracksInQueue") }
+        assertTrue(asked.contains("RemoveTracksInQueue"))
+        assertFalse(takenOver)
+        scope.cancel()
+        server.stop(0)
+    }
+
+    @Test
+    fun saysNotPlayingOnlyOnceItIsLocalWhenItIsLetGo() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/control") { exchange ->
+            val body = "<a><CurrentTransportState>PLAYING</CurrentTransportState><TrackURI>http://example.test/a</TrackURI></a>"
+            exchange.sendResponseHeaders(200, body.toByteArray().size.toLong())
+            exchange.responseBody.use { it.write(body.toByteArray()) }
+        }
+        server.start()
+        val scope = CoroutineScope(Dispatchers.Main)
+        val player = DlnaPlayer(RuntimeEnvironment.getApplication(), scope) {}
+        val stops = mutableListOf<Int>()
+        player.addListener(
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (!isPlaying) stops += player.deviceInfo.playbackType
+                }
+            },
+        )
+
+        player.connect(DlnaDevice("uuid:1", "Sala", "http://127.0.0.1:${server.address.port}/control"))
+        player.setMediaItem(
+            MediaItem
+                .Builder()
+                .setMediaId("a")
+                .setUri("http://example.test/a")
+                .build(),
+        )
+        player.playWhenReady = true
+        player.prepare()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!player.isPlaying && System.currentTimeMillis() < deadline) {
+            shadowOf(player.applicationLooper).idleFor(Duration.ofMillis(100))
+            Thread.sleep(20)
+        }
+        assertTrue(player.isPlaying)
+        stops.clear()
+
+        player.disconnect()
+        shadowOf(player.applicationLooper).idle()
+
+        assertEquals(listOf(DeviceInfo.PLAYBACK_TYPE_LOCAL), stops)
+        scope.cancel()
+        server.stop(0)
+    }
 }

@@ -44,6 +44,8 @@ object DlnaController {
     internal suspend fun resume(
         currentMediaId: () -> String?,
         playingHere: () -> Boolean,
+        /** Moves the app's queue to this song, without playing it. */
+        select: (String) -> Unit,
     ) {
         val renderer = player ?: return
         val session = renderer.savedSession() ?: return
@@ -60,12 +62,18 @@ object DlnaController {
                 return
             }
         val state = DlnaProtocol.value(transport, "CurrentTransportState")
-        val ours = DlnaProtocol.value(position, "TrackURI") == session.url
+        val uri = DlnaProtocol.value(position, "TrackURI")
+        // With a list of its own the renderer may have moved on while the app was closed.
+        val playing = session.queue.firstOrNull { it.second == uri }
+        val now = if (playing != null) session.copy(mediaId = playing.first, url = playing.second) else session
+        val ours = uri == now.url
         if (!ours || (state != "PLAYING" && state != "PAUSED_PLAYBACK")) {
             renderer.forgetSession()
             return
         }
-        withTimeoutOrNull(20_000) { while (currentMediaId() != session.mediaId) delay(300) } ?: return
+        withTimeoutOrNull(20_000) { while (currentMediaId() == null) delay(300) } ?: return
+        if (currentMediaId() != now.mediaId) select(now.mediaId)
+        withTimeoutOrNull(10_000) { while (currentMediaId() != now.mediaId) delay(300) } ?: return
         // Let the restored track finish opening on the phone before it is handed over.
         delay(1_500)
         if (playingHere() || connected.value != null) return
@@ -73,7 +81,7 @@ object DlnaController {
         connected.value = session.device.id
         Logger.i("DlnaController", "Taking ${session.device.name} back")
         renderer.adopt(
-            session,
+            now,
             state == "PLAYING",
             DlnaProtocol.parseTime(DlnaProtocol.value(position, "RelTime")),
         )

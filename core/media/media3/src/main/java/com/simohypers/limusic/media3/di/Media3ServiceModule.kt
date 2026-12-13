@@ -241,6 +241,7 @@ private val mediaServiceModule =
                 sessionPlayer = player,
                 resolver = com.simohypers.limusic.media3.dlna.DlnaStreamResolver(get(), get()),
                 coroutineScope = scope,
+                ahead = { if (player.usesQueue) 20 else 0 },
                 remoteName = { player.device?.let { "${it.name} · DLNA" } },
             ).also {
                 it.start()
@@ -249,6 +250,11 @@ private val mediaServiceModule =
                     com.simohypers.limusic.media3.dlna.DlnaController.resume(
                         currentMediaId = { adapter.currentMediaItem?.mediaId },
                         playingHere = { adapter.isPlaying },
+                        select = { mediaId ->
+                            (0 until adapter.mediaItemCount)
+                                .firstOrNull { adapter.getMediaItemAt(it)?.mediaId == mediaId }
+                                ?.let { adapter.seekTo(it, 0L) }
+                        },
                     )
                 }
             }
