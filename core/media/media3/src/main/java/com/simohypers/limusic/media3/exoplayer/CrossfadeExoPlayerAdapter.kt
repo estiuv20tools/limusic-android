@@ -2491,21 +2491,6 @@ internal class CrossfadeExoPlayerAdapter(
     // the ramp ends or when [cancelFade] cuts it short. Nothing else touches the outgoing player.
 
     /**
-     * The fade length in ms if one should start at [posMs], else null. Desktop's `fade_due`: never
-     * longer than half the track, nor than what is left of it. Wall-clock ms, already divided by the
-     * playback speed.
-     */
-    private fun fadeDueMs(
-        posMs: Long,
-        durMs: Long,
-    ): Long? {
-        if (durMs <= 1_000L || posMs < 0L) return null
-        val left = durMs - posMs
-        val fade = minOf(crossfadeDurationMs.toLong(), durMs / 2)
-        return if (left <= fade) left.coerceAtLeast(0L) else null
-    }
-
-    /**
      * Called on every position tick. Everything has to line up, as on desktop: crossfade on, not in a
      * Listen Together room, not repeat-one (that track never ends), no fade running, and the next
      * track already prepared on its own player. Without that the track ends and the next one loads
@@ -2520,7 +2505,7 @@ internal class CrossfadeExoPlayerAdapter(
         if (internalRepeatMode == PlayerConstants.REPEAT_MODE_ONE || !hasNextMediaItem()) return
         if (isCurrentTrackVideo() || isNextTrackVideo() || isCurrentTrackLive() || isNextTrackLive() || isWithinAlbum()) return
         val speed = internalPlaybackSpeed.coerceAtLeast(0.1f)
-        val fadeMs = fadeDueMs((posMs / speed).toLong(), (durMs / speed).toLong()) ?: return
+        val fadeMs = fadeDueMs((posMs / speed).toLong(), (durMs / speed).toLong(), crossfadeDurationMs) ?: return
         val nextIndex = getNextMediaItemIndex()
         if (nextIndex == localCurrentMediaItemIndex) return
         val nextId = playlist.getOrNull(nextIndex)?.mediaId ?: return
@@ -2564,23 +2549,14 @@ internal class CrossfadeExoPlayerAdapter(
             it.onMediaItemTransition(playlist[nextIndex], PlayerConstants.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         }
         forwardingPlayer.notifyMediaItemChanged()
-        // Bounded by the incoming track too: an overlap longer than half of it would still be
-        // climbing past its own end.
-        val incomingMs = (incoming.duration / internalPlaybackSpeed.coerceAtLeast(0.1f)).toLong()
-        val fade = if (incoming.duration > 0) minOf(fadeMs, incomingMs / 2) else fadeMs
+        val fade = overlapMs(fadeMs, incoming.duration, internalPlaybackSpeed)
         // The track after this one, so the next transition has a player to fade into.
         triggerPrecachingInternal()
         crossfadeJob =
             coroutineScope.launch {
-                val steps = (fade / FADE_STEP_MS).coerceAtLeast(1L)
-                for (step in 1..steps) {
-                    delay(FADE_STEP_MS)
-                    // Linear, not desktop's equal power (cos/sin): that held the old song within 3 dB
-                    // of full for the first half, so a long fade sounded like both songs at once.
-                    // Linear lets it audibly fade from the start, for a ~3 dB dip mid-way.
-                    val t = step.toFloat() / steps
-                    outgoing.volume = internalVolume * (1f - t)
-                    incoming.volume = internalVolume * t
+                rampVolumes(fade, { internalVolume }) { outLevel, inLevel ->
+                    outgoing.volume = outLevel
+                    incoming.volume = inLevel
                 }
                 finishFade()
             }
@@ -2608,11 +2584,6 @@ internal class CrossfadeExoPlayerAdapter(
         if (fadingOutPlayer == null) return
         crossfadeJob?.cancel()
         finishFade()
-    }
-
-    companion object {
-        /** How often a fade retouches both volumes, as on desktop. */
-        private const val FADE_STEP_MS = 50L
     }
 
     // ========== Internal: Position Updates ==========
