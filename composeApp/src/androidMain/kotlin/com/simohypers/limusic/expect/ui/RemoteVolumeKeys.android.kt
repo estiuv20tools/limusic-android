@@ -1,7 +1,6 @@
 package com.simohypers.limusic.expect.ui
 
 import kotlin.math.roundToInt
-import com.simohypers.limusic.ui.icon.Speaker
 import com.simohypers.limusic.cast.setCastVolume
 import com.simohypers.limusic.cast.castVolume
 import androidx.compose.material3.SliderDefaults
@@ -50,8 +49,6 @@ import androidx.media3.common.util.UnstableApi
 import com.simohypers.limusic.cast.isCastVolumeAvailable
 import com.simohypers.limusic.cast.stepCastVolume
 import com.simohypers.limusic.media3.dlna.DlnaController
-import com.simohypers.limusic.ui.icon.LimusicIcons
-import com.simohypers.limusic.ui.icon.MusicCast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -124,7 +121,7 @@ actual fun RemoteVolumeKeys() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Icon(LimusicIcons.MusicCast, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+                Icon(connectedReceiverKind().icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
                 Text(
                     name,
                     color = Color.White,
@@ -167,7 +164,7 @@ actual fun RemoteVolumeSlider(
     if (level == null) return
     val shown = dragged ?: level
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(LimusicIcons.Speaker, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+        Icon(connectedReceiverKind().icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
         Slider(
             value = shown,
             onValueChange = { dragged = it },

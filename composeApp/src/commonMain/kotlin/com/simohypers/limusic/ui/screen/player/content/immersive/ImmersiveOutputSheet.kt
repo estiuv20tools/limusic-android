@@ -1,5 +1,6 @@
 package com.simohypers.limusic.ui.screen.player.content.immersive
 
+import com.simohypers.limusic.expect.ui.icon
 import com.simohypers.limusic.expect.ui.RemoteVolumeSlider
 import com.simohypers.limusic.ui.theme.rounded
 import androidx.compose.animation.AnimatedVisibility
@@ -201,7 +202,7 @@ internal fun ImmersiveOutputSheet(
                     )
                     cast.receivers.forEach { receiver ->
                         OutputRow(
-                            icon = LimusicIcons.MusicCast,
+                            icon = receiver.kind.icon,
                             name = receiver.name,
                             status =
                                 listOfNotNull(

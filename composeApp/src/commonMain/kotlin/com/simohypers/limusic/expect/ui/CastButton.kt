@@ -33,6 +33,8 @@ data class CastReceiver(
     val isConnected: Boolean,
     /** How it is reached ("Google Cast", "DLNA"), shown under the name. */
     val protocol: String? = null,
+    /** What the device is; null keeps the cast icon. */
+    val kind: ReceiverKind? = null,
 )
 
 /** The receivers on the network, plus the two things a picker does with them. */
@@ -50,3 +52,4 @@ class CastReceivers(
 @Composable
 expect fun rememberCastReceivers(discover: Boolean): CastReceivers
 
+enum class ReceiverKind { SPEAKER, TV, STREAMER }

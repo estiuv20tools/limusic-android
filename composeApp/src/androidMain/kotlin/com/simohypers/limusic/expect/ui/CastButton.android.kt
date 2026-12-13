@@ -1,5 +1,6 @@
 package com.simohypers.limusic.expect.ui
 
+import com.simohypers.limusic.media3.dlna.DlnaKind
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,7 +39,13 @@ actual fun rememberCastReceivers(discover: Boolean): CastReceivers {
     val renderers =
         if (dlna) {
             devices.map {
-                CastReceiver(id = DLNA_PREFIX + it.id, name = it.name, isConnected = it.id == connectedDlna, protocol = "DLNA")
+                CastReceiver(
+                    id = DLNA_PREFIX + it.id,
+                    name = it.name,
+                    isConnected = it.id == connectedDlna,
+                    protocol = "DLNA",
+                    kind = it.kind.receiverKind(),
+                )
             }
         } else {
             emptyList()
@@ -62,3 +69,17 @@ actual fun rememberCastReceivers(discover: Boolean): CastReceivers {
 }
 
 private const val DLNA_PREFIX = "dlna:"
+
+private fun DlnaKind.receiverKind(): ReceiverKind =
+    when (this) {
+        DlnaKind.SPEAKER -> ReceiverKind.SPEAKER
+        DlnaKind.TV -> ReceiverKind.TV
+        DlnaKind.STREAMER -> ReceiverKind.STREAMER
+    }
+
+@Composable
+actual fun connectedReceiverKind(): ReceiverKind? {
+    val devices by DlnaController.devices.collectAsState()
+    val connected by DlnaController.connectedId.collectAsState()
+    return devices.firstOrNull { it.id == connected }?.kind?.receiverKind()
+}

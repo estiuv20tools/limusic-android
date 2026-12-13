@@ -1,5 +1,7 @@
 package com.simohypers.limusic.ui.component
 
+import com.simohypers.limusic.expect.ui.icon
+import com.simohypers.limusic.expect.ui.connectedReceiverKind
 import com.simohypers.limusic.ui.screen.player.content.immersive.AudioOutputSheetHost
 import com.simohypers.limusic.ui.icon.Speaker
 import androidx.compose.ui.text.withStyle
@@ -332,7 +334,7 @@ fun LimusicMiniPlayer(
             }
             IconButton(onClick = { choosingOutput = true }) {
                 Icon(
-                    imageVector = LimusicIcons.Speaker,
+                    imageVector = if (speaker != null) connectedReceiverKind().icon else LimusicIcons.Speaker,
                     contentDescription = null,
                     tint = if (speaker != null) MaterialTheme.colorScheme.primary else onBackground,
                     modifier = Modifier.size(22.dp),

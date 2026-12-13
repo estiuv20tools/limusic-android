@@ -85,7 +85,8 @@ internal class DlnaPlayer(
         val controlUrl = store.getString("control", null) ?: return null
         val mediaId = store.getString("media", null) ?: return null
         val url = store.getString("url", null) ?: return null
-        return Session(DlnaDevice(id, name, controlUrl, store.getString("rendering", null)), mediaId, url)
+        val kind = DlnaKind.entries.firstOrNull { it.name == store.getString("kind", null) } ?: DlnaProtocol.kindOf(name)
+        return Session(DlnaDevice(id, name, controlUrl, store.getString("rendering", null), kind), mediaId, url)
     }
 
     fun forgetSession() = store.edit().clear().apply()
@@ -100,6 +101,7 @@ internal class DlnaPlayer(
         .putString("name", target.name)
         .putString("control", target.controlUrl)
         .putString("rendering", target.renderingUrl)
+        .putString("kind", target.kind.name)
         .putString("media", mediaId)
         .putString("url", url)
         .apply()

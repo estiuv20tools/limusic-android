@@ -1,5 +1,7 @@
 package com.simohypers.limusic.ui.component
 
+import com.simohypers.limusic.expect.ui.icon
+import com.simohypers.limusic.expect.ui.connectedReceiverKind
 import com.simohypers.limusic.ui.screen.player.content.immersive.AudioOutputSheetHost
 import com.simohypers.limusic.ui.theme.typo
 import com.simohypers.limusic.ui.icon.Speaker
@@ -99,7 +101,7 @@ private fun OutputChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (speaker) {
-            Icon(LimusicIcons.Speaker, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            Icon(connectedReceiverKind().icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(text, style = typo().bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)

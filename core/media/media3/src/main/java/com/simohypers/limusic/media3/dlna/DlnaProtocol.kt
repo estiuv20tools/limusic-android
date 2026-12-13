@@ -12,12 +12,16 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 
 /** A UPnP MediaRenderer found on the local network. */
+/** What a renderer says it is, for its icon. */
+enum class DlnaKind { SPEAKER, TV, STREAMER }
+
 data class DlnaDevice(
     val id: String,
     val name: String,
     val controlUrl: String,
     /** RenderingControl, where the speaker's volume lives; null when the renderer has none. */
     val renderingUrl: String? = null,
+    val kind: DlnaKind = DlnaKind.SPEAKER,
 )
 
 /** The few pieces of UPnP AV this app speaks: SSDP search, device description, AVTransport SOAP. */
@@ -78,8 +82,17 @@ internal object DlnaProtocol {
             controls[type] = URL(URL(location), control).toString()
         }
         val transport = controls[SERVICE] ?: return null
-        return DlnaDevice(root.text("UDN") ?: location, name, transport, controls[RENDERING])
+        val kind = kindOf(listOfNotNull(root.text("modelDescription"), root.text("modelName"), name).joinToString(" "))
+        return DlnaDevice(root.text("UDN") ?: location, name, transport, controls[RENDERING], kind)
     }
+
+    /** From the renderer's own words, e.g. "Samsung TV DMR" or "WiiM Pro Receiver". */
+    fun kindOf(description: String): DlnaKind =
+        when {
+            Regex("\\b(tv|television)\\b", RegexOption.IGNORE_CASE).containsMatchIn(description) -> DlnaKind.TV
+            Regex("\\b(receiver|amp|amplifier|streamer)\\b", RegexOption.IGNORE_CASE).containsMatchIn(description) -> DlnaKind.STREAMER
+            else -> DlnaKind.SPEAKER
+        }
 
     /** Blocking. The speaker's volume, 0..100. */
     fun volume(device: DlnaDevice): Int? {
