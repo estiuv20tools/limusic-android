@@ -9,6 +9,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
+import com.simohypers.limusic.media3.extension.isFullyCached
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.simohypers.limusic.common.Connectivity
@@ -106,6 +107,7 @@ internal fun Throwable.isNetworkFailure(): Boolean =
 @UnstableApi
 internal class PlaybackLoadErrorPolicy(
     private val downloadCache: Cache,
+    private val playerCache: Cache,
 ) : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val error = loadErrorInfo.exception
@@ -129,7 +131,7 @@ internal class PlaybackLoadErrorPolicy(
                     loadErrorInfo.loadEventInfo.dataSpec.key
                         ?.takeIf { it.startsWith(MERGING_DATA_TYPE.VIDEO) }
                         ?.removePrefix(MERGING_DATA_TYPE.VIDEO)
-                        ?.takeIf(downloadCache::hasAudioOf)
+                        ?.takeIf { downloadCache.hasAudioOf(it) || playerCache.isFullyCached(it, 0L) }
                 if (download != null && tries >= 3) {
                     DroppedVideos.drop(download)
                     return C.TIME_UNSET

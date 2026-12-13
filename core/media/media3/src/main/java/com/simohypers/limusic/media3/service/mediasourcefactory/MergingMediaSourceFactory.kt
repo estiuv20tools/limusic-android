@@ -30,6 +30,7 @@ internal class MergingMediaSourceFactory(
     private val liveStreamMediaSourceFactory: MediaSource.Factory,
     private val dataStoreManager: DataStoreManager,
     private val downloadCache: Cache,
+    private val playerCache: Cache,
 ) : MediaSource.Factory {
     override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider): MediaSource.Factory {
         defaultMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
@@ -83,7 +84,8 @@ internal class MergingMediaSourceFactory(
     // A download holds the audio only, and one failing half fails the whole merged source, so its
     // video is streamed only on a network Android has checked, and not again on one it failed on.
     private fun isVideoUnreachable(mediaId: String): Boolean =
-        downloadCache.hasAudioOf(mediaId) && (!Connectivity.state.value.validated || mediaId in DroppedVideos)
+        (downloadCache.hasAudioOf(mediaId) || playerCache.isFullyCached(mediaId, 0L)) &&
+            (!Connectivity.state.value.validated || mediaId in DroppedVideos)
 }
 
 /** Whether [videoId]'s audio is downloaded, as a file or in the download cache (a twin's copy counts). */

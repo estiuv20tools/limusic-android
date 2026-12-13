@@ -1,0 +1,9 @@
+<resources>
+    <string name="travel_progress">%1$d min disponibles · %2$s</string>
+    <string name="travel_ready">Reserva lista</string>
+    <string name="travel_filling">Preparando audio</string>
+    <string name="travel_offline">Sin conexión</string>
+    <string name="travel_network">Esperando una red permitida</string>
+    <string name="travel_storage">Límite de espacio o de sesión alcanzado</string>
+    <string name="travel_wait">Esperando más canciones disponibles</string>
+</resources>

@@ -1215,4 +1215,21 @@
     <string name="ltd_leave_controller">Saldrás de la cola compartida.</string>
     <string name="ltd_session_expired">La sesión venció. Crea una sala nueva o pide al anfitrión que te comparta un QR actualizado.</string>
     <string name="ltd_room_not_found">No se encontró la sala. Pide al anfitrión que compruebe la conexión y vuelva a mostrar el QR.</string>
+    <string name="travel_mode">Modo viaje</string>
+    <string name="travel_hint">Reproduce una cola para guardar audio antes de perder la señal.</string>
+    <string name="travel_ready">Reserva lista</string>
+    <string name="travel_filling">Preparando audio</string>
+    <string name="travel_offline">Sin conexión</string>
+    <string name="travel_network">Esperando una red permitida</string>
+    <string name="travel_storage">Límite de espacio o de sesión alcanzado</string>
+    <string name="travel_wait">Esperando más canciones disponibles</string>
+    <string name="travel_progress">%1$d min disponibles · %2$s</string>
+    <string name="travel_wait_car">Esperando a Android Auto</string>
+    <string name="travel_target">Reserva de audio</string>
+    <string name="travel_limits">Hasta 500 MiB por sesión en la caché temporal del reproductor.</string>
+    <string name="travel_auto">Solo al usar Android Auto</string>
+    <string name="travel_mobile">Precargar con datos móviles</string>
+    <string name="travel_mobile_hint">Al desactivarlo, solo se usa Wi-Fi sin límite de datos. Se excluye el roaming.</string>
+    <string name="travel_skip">Saltar canciones sin conexión</string>
+    <string name="travel_skip_hint">Tras 8 segundos de espera sin señal, pasa a la siguiente canción disponible en la cola.</string>
 </resources>

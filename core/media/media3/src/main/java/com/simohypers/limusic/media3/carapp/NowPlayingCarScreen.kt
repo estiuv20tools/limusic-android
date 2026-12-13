@@ -1,6 +1,10 @@
 package com.simohypers.limusic.media3.carapp
 
 import androidx.car.app.CarContext
+import com.simohypers.limusic.domain.manager.TravelMode
+import com.simohypers.limusic.domain.manager.TravelState
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.car.app.Screen
 import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.Action
@@ -45,6 +49,10 @@ internal class NowPlayingCarScreen(
         screenScope.launch {
             handler.queueData.collect { invalidate() }
         }
+        screenScope.launch {
+            TravelMode.reserve.map { it?.let { r -> r.seconds / 60 to r.state } }
+                .distinctUntilChanged().collect { invalidate() }
+        }
     }
 
     override fun onGetTemplate(): Template {
@@ -53,12 +61,23 @@ internal class NowPlayingCarScreen(
                 ?.data
                 ?.playlistName
                 ?.takeIf { it.isNotBlank() }
+        val travel = TravelMode.reserve.value?.let {
+            val status = when (it.state) {
+                TravelState.READY -> R.string.travel_ready
+                TravelState.FILLING -> R.string.travel_filling
+                TravelState.OFFLINE -> R.string.travel_offline
+                TravelState.NETWORK_LIMIT -> R.string.travel_network
+                TravelState.STORAGE_LIMIT -> R.string.travel_storage
+                TravelState.WAITING -> R.string.travel_wait
+            }
+            carContext.getString(R.string.travel_progress, it.seconds / 60, carContext.getString(status))
+        }
         return MediaPlaybackTemplate
             .Builder()
             .setHeader(
                 Header
                     .Builder()
-                    .setTitle(queueTitle ?: "Queue")
+                    .setTitle(travel ?: queueTitle ?: "Queue")
                     .addEndHeaderAction(
                         Action.Builder()
                             .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_room)).build())

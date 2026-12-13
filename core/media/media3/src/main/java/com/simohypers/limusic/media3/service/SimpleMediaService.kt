@@ -1,6 +1,10 @@
 package com.simohypers.limusic.media3.service
 
 import android.app.Activity
+import androidx.media3.datasource.cache.SimpleCache
+import com.simohypers.limusic.common.Config
+import com.simohypers.limusic.domain.manager.DataStoreManager
+import com.simohypers.limusic.media3.service.download.DownloadUtils
 import android.app.ActivityManager
 import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.NotificationManager
@@ -56,6 +60,10 @@ internal class SimpleMediaService :
     private val simpleMediaServiceHandler: MediaPlayerHandler by inject<MediaPlayerHandler>()
 
     private val deviceLink: DeviceLinkRepository by inject<DeviceLinkRepository>()
+    private val travelCache: SimpleCache by inject(named(Config.PLAYER_CACHE))
+    private val savedCache: SimpleCache by inject(named(Config.DOWNLOAD_CACHE))
+    private val travelAudio: DownloadUtils by inject()
+    private val travelStore: DataStoreManager by inject()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // The phone's own player's buttons, kept for when the session is its again.
@@ -105,6 +113,12 @@ internal class SimpleMediaService :
     override fun onCreate() {
         super.onCreate()
         Logger.d("Service", "Simple Media Service Created")
+        serviceScope.launch {
+            TravelPreloadManager(
+                this@SimpleMediaService, simpleMediaServiceHandler, player, travelCache, savedCache,
+                travelAudio, travelStore,
+            ) { controlling || DlnaController.player?.device != null }.run()
+        }
 
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(

@@ -158,7 +158,7 @@ private val mediaServiceModule =
             )
         }
         // DownloadUtils
-        single<DownloadHandler>(createdAtStart = true) {
+        single<DownloadUtils>(createdAtStart = true) {
             DownloadUtils(
                 context = androidContext(),
                 playerCache = get(named(PLAYER_CACHE)),
@@ -171,6 +171,8 @@ private val mediaServiceModule =
                 proxy = provideProxy(get()),
             )
         }
+
+        single<DownloadHandler> { get<DownloadUtils>() }
 
         // AudioAttributes
         single<AudioAttributes>(createdAtStart = true) {
@@ -357,7 +359,7 @@ private fun provideResolvingDataSourceFactory(
         }
         // A downloaded track's video must never hold up its audio: on a network Android has not
         // checked, or on any failure below, the track is rebuilt on the download alone.
-        val videoOfDownload = mediaId != videoId && downloadCache.hasAudioOf(videoId)
+        val videoOfDownload = mediaId != videoId && (downloadCache.hasAudioOf(videoId) || playerCache.isFullyCached(videoId, 0L))
 
         fun dropVideo(): Nothing {
             DroppedVideos.drop(videoId)
@@ -491,7 +493,7 @@ private fun provideMediaSourceFactory(
             coroutineScope,
         ),
         provideExtractorFactory(),
-    ).setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy(downloadCache))
+    ).setLoadErrorHandlingPolicy(PlaybackLoadErrorPolicy(downloadCache, playerCache))
 
 /** The proxy the user configured, for every HTTP source the player opens. */
 private fun provideProxy(dataStoreManager: DataStoreManager): Proxy? =
@@ -550,6 +552,7 @@ private fun provideMergingMediaSource(
         provideLiveStreamMediaSourceFactory(context, streamRepository, dataStoreManager),
         dataStoreManager,
         downloadCache,
+        playerCache,
     )
 
 @UnstableApi

@@ -1203,6 +1203,7 @@ fun SettingScreen(
                                     switch = (killServiceOnExit to { viewModel.setKillServiceOnExit(it) }),
                                 )
                             }
+                            if (getPlatform() == Platform.Android) TravelSettings(viewModel)
                             // Crossfade (all platforms)
                             SettingItem(
                                 title = stringResource(Res.string.crossfade),

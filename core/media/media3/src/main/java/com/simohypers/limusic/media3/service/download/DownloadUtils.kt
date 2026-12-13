@@ -30,6 +30,8 @@ import com.simohypers.limusic.domain.data.entities.SongEntity
 import com.simohypers.limusic.domain.data.model.download.DownloadQueue
 import com.simohypers.limusic.domain.data.model.lyrics.LyricsSource
 import com.simohypers.limusic.domain.data.player.PlaybackRefusals
+import com.simohypers.limusic.domain.data.player.LiveStreamRegistry
+import com.simohypers.limusic.domain.data.player.HlsAudioFallbacks
 import com.simohypers.limusic.domain.data.player.UnreachableStreams
 import com.simohypers.limusic.common.Connectivity
 import com.simohypers.limusic.common.AudioFiles
@@ -90,102 +92,113 @@ internal class DownloadUtils(
     private var lastLookupAt = 0L
     private val audioFiles = AudioFileSaver(context, downloadCache, songRepository)
 
-    private val dataSourceFactory =
-        ResolvingDataSource.Factory(
-            CacheDataSource
-                .Factory()
-                .setCache(playerCache)
-                .setUpstreamDataSourceFactory(
-                    ChunkedDataSource.Factory(
-                        OkHttpDataSource.Factory(
-                            // The user's proxy, like the player: the stream URL is good only from
-                            // the IP that looked it up, and the lookup goes through the proxy.
-                            OkHttpClient
-                                .Builder()
-                                .proxy(proxy)
-                                .build(),
-                        ),
-                    ),
-                ),
-        ) { dataSpec ->
-            val mediaId = dataSpec.key ?: error("No media id")
-            Logger.d("Stream", mediaId)
-            // Already downloaded in full: hand the DataSpec back untouched so the enclosing
-            // CacheDataSource reads straight off disk. Safe precisely because the whole track
-            // is there — it never needs the upstream, which is the only thing the bare media id
-            // in the URI cannot survive. Re-resolving here would re-fetch a track the user
-            // already has.
-            if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
-                Logger.d("Stream", "Already downloaded $mediaId")
-                return@Factory dataSpec
-            }
-            // Anything short of a full copy must resolve a real URL, and must never hand back
-            // the incoming DataSpec: its URI is the bare media id. Skipping the bytes already on
-            // disk is not this resolver's job — CacheWriter does that via cache.getCachedLength(),
-            // and the CacheDataSource wrapping this resolver still serves whatever playerCache
-            // holds.
-            //
-            // The upstream here is OkHttpDataSource (not DefaultDataSource, as on the playback
-            // side), so a scheme-less URI dies in HttpUrl.parse as
-            // HttpDataSourceException("Malformed URL", ERROR_CODE_FAILED_RUNTIME_CHECK) — a
-            // misleading error for what is really "we could not get a stream URL". Fail loudly
-            // instead, and let DownloadManager mark the download failed for the true reason.
-            // Refused once this run: the downloader's retries would only ask again for the same no.
-            // Pushed back on altogether: ask nothing until the user resumes.
-            PlaybackRefusals.blocked.value?.let { throw PushedBackException(it) }
-            PlaybackRefusals.reasonFor(mediaId)?.let {
-                throw java.io.IOException("YouTube refused $mediaId: $it")
-            }
-            var dataSpecReturn: DataSpec = dataSpec
-            var resolved = false
-            runBlocking(Dispatchers.IO) {
-                // One lookup at a time: three downloads in flight never mean three /player calls at once.
-                resolveLock.withLock {
-                    streamRepository.getNewFormat(mediaId).lastOrNull()?.let {
-                        val audioUrl = it.audioUrl
-                        if (audioUrl != null && it.expiredTime > now()) {
-                            Logger.d("Stream", audioUrl)
-                            Logger.d("Stream", "Audio from format")
-                            val is403Url = streamRepository.is403Url(audioUrl).firstOrNull() != false
-                            if (!is403Url) {
-                                dataSpecReturn = dataSpec.withUri(audioUrl.toUri())
-                                resolved = true
-                                return@withLock
-                            }
+    private val audioUpstream =
+        ChunkedDataSource.Factory(
+            OkHttpDataSource.Factory(
+                // The user's proxy, like the player: the stream URL is good only from
+                // the IP that looked it up, and the lookup goes through the proxy.
+                OkHttpClient
+                    .Builder()
+                    .proxy(proxy)
+                    .build(),
+            ),
+        )
+
+    private fun audioResolver(travel: Boolean) = ResolvingDataSource.Resolver { dataSpec ->
+        val mediaId = dataSpec.key ?: error("No media id")
+        Logger.d("Stream", mediaId)
+        // Already downloaded in full: hand the DataSpec back untouched so the enclosing
+        // CacheDataSource reads straight off disk. Safe precisely because the whole track
+        // is there — it never needs the upstream, which is the only thing the bare media id
+        // in the URI cannot survive. Re-resolving here would re-fetch a track the user
+        // already has.
+        if (downloadCache.isFullyCached(mediaId, dataSpec.position)) {
+            Logger.d("Stream", "Already downloaded $mediaId")
+            return@Resolver dataSpec
+        }
+        // Anything short of a full copy must resolve a real URL, and must never hand back
+        // the incoming DataSpec: its URI is the bare media id. Skipping the bytes already on
+        // disk is not this resolver's job — CacheWriter does that via cache.getCachedLength(),
+        // and the CacheDataSource wrapping this resolver still serves whatever playerCache
+        // holds.
+        //
+        // The upstream here is OkHttpDataSource (not DefaultDataSource, as on the playback
+        // side), so a scheme-less URI dies in HttpUrl.parse as
+        // HttpDataSourceException("Malformed URL", ERROR_CODE_FAILED_RUNTIME_CHECK) — a
+        // misleading error for what is really "we could not get a stream URL". Fail loudly
+        // instead, and let DownloadManager mark the download failed for the true reason.
+        // Refused once this run: the downloader's retries would only ask again for the same no.
+        // Pushed back on altogether: ask nothing until the user resumes.
+        PlaybackRefusals.blocked.value?.let { throw PushedBackException(it) }
+        PlaybackRefusals.reasonFor(mediaId)?.let {
+            throw java.io.IOException("YouTube refused $mediaId: $it")
+        }
+        var dataSpecReturn: DataSpec = dataSpec
+        var resolved = false
+        runBlocking(Dispatchers.IO) {
+            // One lookup at a time: three downloads in flight never mean three /player calls at once.
+            resolveLock.withLock {
+                streamRepository.getNewFormat(mediaId).lastOrNull()?.let {
+                    val audioUrl = it.audioUrl
+                    if (audioUrl != null && it.expiredTime > now()) {
+                        Logger.d("Stream", audioUrl)
+                        Logger.d("Stream", "Audio from format")
+                        val is403Url = streamRepository.is403Url(audioUrl).firstOrNull() != false
+                        if (!is403Url) {
+                            dataSpecReturn = dataSpec.withUri(audioUrl.toUri())
+                            resolved = true
+                            return@withLock
                         }
                     }
-                    // At most one lookup per LOOKUP_GAP_MS however fast the songs come in: a library
-                    // is a thousand of them from the listener's IP.
-                    val wait = lastLookupAt + LOOKUP_GAP_MS - SystemClock.elapsedRealtime()
-                    if (wait > 0) delay(wait)
-                    if (PlaybackRefusals.blocked.value != null) return@withLock
-                    lastLookupAt = SystemClock.elapsedRealtime()
-                    streamRepository
-                        .getStream(
-                            dataStoreManager,
-                            mediaId,
-                            isDownloading = true,
-                            isVideo = false,
-                        ).lastOrNull()
-                        ?.let {
-                            if (it.contains("MPD")) {
-                                DashManifestParser().parse(
-                                    it.toUri(),
-                                    ByteArrayInputStream(it.toByteArray()),
-                                )
-                            }
-                            dataSpecReturn = dataSpec.withUri(it.toUri())
-                            resolved = true
-                        }
                 }
+                // At most one lookup per LOOKUP_GAP_MS however fast the songs come in: a library
+                // is a thousand of them from the listener's IP.
+                val wait = lastLookupAt + LOOKUP_GAP_MS - SystemClock.elapsedRealtime()
+                if (wait > 0) delay(wait)
+                if (PlaybackRefusals.blocked.value != null) return@withLock
+                lastLookupAt = SystemClock.elapsedRealtime()
+                streamRepository
+                    .getStream(
+                        dataStoreManager,
+                        mediaId,
+                        isDownloading = !travel,
+                        isVideo = false,
+                    ).lastOrNull()
+                    ?.let {
+                        if (it.contains("MPD")) {
+                            DashManifestParser().parse(
+                                it.toUri(),
+                                ByteArrayInputStream(it.toByteArray()),
+                            )
+                        }
+                        dataSpecReturn = dataSpec.withUri(it.toUri())
+                        resolved = true
+                    }
             }
-            if (!resolved) {
-                Logger.e("Stream", "Failed to resolve download stream URL for $mediaId")
-                if (mediaId in UnreachableStreams) throw StreamUnreachableException(mediaId)
-                throw NoStreamException(mediaId)
-            }
-            return@Factory dataSpecReturn
         }
+        if (travel && (LiveStreamRegistry.isLive(mediaId) || HlsAudioFallbacks.isActive(mediaId))) {
+            throw NoStreamException(mediaId)
+        }
+        if (!resolved) {
+            Logger.e("Stream", "Failed to resolve download stream URL for $mediaId")
+            if (mediaId in UnreachableStreams) throw StreamUnreachableException(mediaId)
+            throw NoStreamException(mediaId)
+        }
+        dataSpecReturn
+    }
+
+    private val dataSourceFactory = ResolvingDataSource.Factory(
+        CacheDataSource.Factory().setCache(playerCache).setUpstreamDataSourceFactory(audioUpstream),
+        audioResolver(travel = false),
+    )
+
+    // The travel writer owns the cache hole. Never nest another writer for the same cache.
+    fun travelSource() = CacheDataSource.Factory()
+        .setCache(playerCache)
+        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        .setUpstreamDataSourceFactory(ResolvingDataSource.Factory(audioUpstream, audioResolver(travel = true)))
+        .createDataSource()
+
     val downloadManager: DownloadManager =
         DownloadManager(
             context,

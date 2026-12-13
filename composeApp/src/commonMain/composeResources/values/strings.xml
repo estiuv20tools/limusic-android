@@ -1309,4 +1309,21 @@
     <string name="ltd_leave_controller">You will leave the shared queue.</string>
     <string name="ltd_session_expired">Session expired. Start a new room or ask the host for a new QR code.</string>
     <string name="ltd_room_not_found">Room not found. Ask the host to check the connection and show the QR code again.</string>
+    <string name="travel_mode">Travel mode</string>
+    <string name="travel_hint">Play a queue to cache upcoming audio for gaps in coverage.</string>
+    <string name="travel_ready">Reserve ready</string>
+    <string name="travel_filling">Preparing audio</string>
+    <string name="travel_offline">Offline</string>
+    <string name="travel_network">Waiting for an allowed network</string>
+    <string name="travel_storage">Storage or session limit reached</string>
+    <string name="travel_wait">Waiting for more playable tracks</string>
+    <string name="travel_progress">%1$d min available · %2$s</string>
+    <string name="travel_wait_car">Waiting for Android Auto</string>
+    <string name="travel_target">Audio reserve</string>
+    <string name="travel_limits">Up to 500 MiB per session in the temporary playback cache.</string>
+    <string name="travel_auto">Only during Android Auto sessions</string>
+    <string name="travel_mobile">Preload over mobile data</string>
+    <string name="travel_mobile_hint">Off uses unmetered Wi-Fi only. Roaming is excluded.</string>
+    <string name="travel_skip">Skip unavailable tracks offline</string>
+    <string name="travel_skip_hint">After 8 seconds of buffering, jump to the next local track in the queue.</string>
 </resources>

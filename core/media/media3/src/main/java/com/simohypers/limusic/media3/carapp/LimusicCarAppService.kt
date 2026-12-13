@@ -1,5 +1,6 @@
 package com.simohypers.limusic.media3.carapp
 
+import com.simohypers.limusic.domain.manager.TravelMode
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -57,10 +58,12 @@ internal class LimusicCarSession : Session() {
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onCreate(owner: LifecycleOwner) {
+                    TravelMode.carSessions.value++
                     connectAndRegisterPlaybackToken()
                 }
 
                 override fun onDestroy(owner: LifecycleOwner) {
+                    TravelMode.carSessions.value--
                     browserFuture?.let { MediaController.releaseFuture(it) }
                     browserFuture = null
                 }

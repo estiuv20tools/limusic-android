@@ -136,6 +136,12 @@ class SettingsViewModel(
     val proxyUsername: StateFlow<String> = _proxyUsername
     private var _proxyPassword = MutableStateFlow("")
     val proxyPassword: StateFlow<String> = _proxyPassword
+    val travelOptions = com.simohypers.limusic.domain.manager.TravelOptions.observe(dataStoreManager)
+
+    fun setTravelOption(key: String, value: String) {
+        viewModelScope.launch { dataStoreManager.putString(key, value) }
+    }
+
     private val _crossfadeEnabled = MutableStateFlow<Boolean>(false)
     val crossfadeEnabled: StateFlow<Boolean> = _crossfadeEnabled
     private val _crossfadeDuration = MutableStateFlow<Int>(5000)
