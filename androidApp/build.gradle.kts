@@ -34,10 +34,7 @@ val queuePoc = providers.gradleProperty("queuePoc").orNull == "true"
 
 android {
     if (queuePoc) {
-        sourceSets.getByName("debug").apply {
-            manifest.srcFile("src/queuePoc/AndroidManifest.xml")
-            res.srcDir("src/queuePoc/res")
-        }
+        sourceSets.getByName("debug").res.srcDir("src/queuePoc/res")
     }
     val abis = arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")
 
