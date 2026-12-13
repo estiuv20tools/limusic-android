@@ -14,6 +14,7 @@ import com.simohypers.limusic.domain.mediaservice.handler.MediaPlayerHandler
 import com.simohypers.limusic.media3.exoplayer.toMedia3MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 
 /** The session sees the handler's play order. The active deck may also preload the next item. */
@@ -24,14 +25,28 @@ internal class QueueSessionPlayer(
     scope: CoroutineScope,
 ) : ForwardingSimpleBasePlayer(delegate) {
     private var rows = emptyList<MediaItemData>()
+    private var ids = emptyList<String>()
     private var projection: QueueProjection? = null
 
     init {
         scope.launch {
+            // A precached delegate can already be READY at handoff. Its manual transition
+            // bypasses onEvents, which is the only event ForwardingSimpleBasePlayer observes.
+            val transition = object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    invalidateState()
+                }
+            }
+            delegate.addListener(transition)
+            var previous: List<Track>? = null
             combine(handler.queueData, handler.currentSongIndex, handler.castState) { queue, _, cast ->
                 if (cast.isRemote) null else queue?.data?.listTracks
-            }.collect { tracks ->
-                rows = tracks.orEmpty().mapIndexed { index, track -> track.row(index) }
+            }.onCompletion { delegate.removeListener(transition) }.collect { tracks ->
+                if (tracks !== previous) {
+                    previous = tracks
+                    rows = tracks.orEmpty().mapIndexed { index, track -> track.row(index) }
+                    ids = rows.map { it.mediaItem.mediaId }
+                }
                 invalidateState()
             }
         }
@@ -44,7 +59,7 @@ internal class QueueSessionPlayer(
         if (handler.castState.value.isRemote || deckIndex !in 0 until original.timeline.windowCount) return original
         val window = original.timeline.getWindow(deckIndex, Timeline.Window())
         val queue = QueueProjection.create(
-            rows.map { it.mediaItem.mediaId },
+            ids,
             handler.currentOrderIndex(),
             window.mediaItem.mediaId,
         )
@@ -86,12 +101,14 @@ internal class QueueSessionPlayer(
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val queue = projection
-        if (queue == null || seekCommand != Player.COMMAND_SEEK_TO_MEDIA_ITEM) {
+        if (handler.castState.value.isRemote || seekCommand != Player.COMMAND_SEEK_TO_MEDIA_ITEM) {
             return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
         }
         // Legacy MediaSession uses the published index as its queue ID. Never pass it to a deck.
         val live = handler.queueData.value?.data?.listTracks.orEmpty()
-        if (!handler.castState.value.isRemote && queue.matches(mediaItemIndex, live.map { it.videoId })) {
+        if (queue != null && queue.current == handler.currentOrderIndex() &&
+            queue.matches(mediaItemIndex, live.map { it.videoId })
+        ) {
             if (mediaItemIndex == queue.current) {
                 return super.handleSeek(player.currentMediaItemIndex, positionMs, seekCommand)
             }
