@@ -40,6 +40,14 @@ private const val TAG = "ListenTogetherBridge"
 /** What desktop's `shareable` lets through: an 11-character YouTube video id. */
 private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
 
+/** Mirror guestRow: skip local files and everything through the current song. */
+internal fun QueueData.upcomingForRoom(currentIndex: Int): List<Track> =
+    data.listTracks.asSequence()
+        .drop((currentIndex + 1).coerceAtLeast(0))
+        .filter { YOUTUBE_ID.matches(it.videoId) }
+        .take(50)
+        .toList()
+
 /**
  * Host: the queue index of a row a guest names. A guest's queue is the one it was sent: the
  * playing track at 0, then the rows after it that may cross the wire, so a row that can't is not
@@ -156,14 +164,15 @@ class ListenTogetherPlaybackBridge(
     private suspend fun suppressCrossfadeWhileInRoom() {
         repository.room
             // The role too: a host change in the room turns this phone into a guest, or back.
-            .map { it.inRoom to it.isHost }
+            .map { Triple(it.inRoom, it.isHost, it.controllerOnly) }
             .distinctUntilChanged()
-            .collect { (inRoom, isHost) ->
+            .collect { (inRoom, isHost, controllerOnly) ->
                 guestPaused = false
                 appliedPlaying = null
                 lastTransport = null
                 withContext(Dispatchers.Main) {
-                    handler.player.crossfadeSuppressed = inRoom
+                    if (controllerOnly) handler.player.pause()
+                    handler.player.crossfadeSuppressed = inRoom && !controllerOnly
                     // A guest follows the host's queue: no autoplay of its own, nothing saved.
                     handler.followingRoom = inRoom && !isHost
                 }
@@ -198,7 +207,7 @@ class ListenTogetherPlaybackBridge(
             .distinctUntilChanged()
             .collect { locallyPlaying ->
                 val room = repository.room.value
-                if (!room.inRoom || room.isHost || applyingRemote) return@collect
+                if (!room.inRoom || room.isHost || room.controllerOnly || applyingRemote) return@collect
                 if (!locallyPlaying) {
                     Logger.i(TAG, "Guest paused locally — leaving the room running")
                     return@collect
@@ -221,7 +230,7 @@ class ListenTogetherPlaybackBridge(
                     position = it.position,
                     positionAt = it.positionAt,
                     queueIds = it.queue.map { t -> t.id },
-                ) to (it.inRoom && !it.isHost)
+                ) to (it.inRoom && !it.isHost && !it.controllerOnly)
             }
             .distinctUntilChanged()
             .collect { (snapshot, shouldFollow) ->
@@ -427,23 +436,22 @@ class ListenTogetherPlaybackBridge(
     /** Republishes the queue whenever the host's own queue changes, or its shuffle or repeat (the guests' buttons). */
     private suspend fun publishQueueAsHost() {
         combine(
-            handler.queueData.map { (it as? QueueData.Data)?.listTracks?.map { t -> t.videoId }.orEmpty() },
+            handler.queueData.map { it?.data?.listTracks?.map { t -> t.videoId }.orEmpty() },
             handler.controlState.map { it.isShuffle to it.repeatState },
         ) { ids, modes -> ids to modes }
             .distinctUntilChanged()
-            .collect { (ids, _) ->
+            .collect {
                 val state = repository.room.value
-                if (!state.inRoom || !state.isHost || applyingRemote || ids.isEmpty()) return@collect
+                if (!state.inRoom || !state.isHost || applyingRemote) return@collect
                 publishQueue()
             }
     }
 
     private fun publishQueue() {
-        val data = handler.queueData.value as? QueueData.Data ?: return
-        if (data.listTracks.isEmpty()) return
-        val tracks = upcoming(data)
+        val queue = handler.queueData.value ?: return
+        val tracks = upcoming(queue)
         val control = handler.controlState.value
-        session.sendQueue(tracks, data.playlistName.orEmpty(), control.isShuffle, control.repeatState.wire())
+        session.sendQueue(tracks, queue.data.playlistName.orEmpty(), control.isShuffle, control.repeatState.wire())
         Logger.i(TAG, "Published queue of ${tracks.size} track(s)")
     }
 
@@ -451,18 +459,14 @@ class ListenTogetherPlaybackBridge(
      * What guests are sent, as desktop sends it: the rows after the playing one that can cross the
      * wire. A guest names rows by their place in it ([guestRow]).
      */
-    private fun upcoming(data: QueueData.Data?): List<TrackInfo> =
-        data?.listTracks.orEmpty()
-            .drop(handler.currentOrderIndex() + 1)
-            .filter { YOUTUBE_ID.matches(it.videoId) }
-            .take(MAX_UPCOMING)
-            .map { it.toTrackInfo() }
+    private fun upcoming(queue: QueueData?): List<TrackInfo> =
+        queue?.upcomingForRoom(handler.currentOrderIndex()).orEmpty().map { it.toTrackInfo() }
 
     private fun publishSnapshot() {
         val item = handler.nowPlaying.value ?: return
         if (item.mediaId.isBlank()) return
         lastPublishedTrackId = item.mediaId
-        val data = handler.queueData.value as? QueueData.Data
+        val queue = handler.queueData.value
         val control = handler.controlState.value
         session.sendPlaybackAction(
             action = PlaybackActions.CHANGE_TRACK,
@@ -470,8 +474,8 @@ class ListenTogetherPlaybackBridge(
             trackId = item.mediaId,
             position = handler.player.currentPosition,
             trackInfo = item.toTrackInfo(),
-            queue = upcoming(data),
-            queueTitle = data?.playlistName.orEmpty(),
+            queue = upcoming(queue),
+            queueTitle = queue?.data?.playlistName.orEmpty(),
             shuffle = control.isShuffle,
             repeat = control.repeatState.wire(),
         )
@@ -496,7 +500,7 @@ class ListenTogetherPlaybackBridge(
                 if (item.mediaId == lastPublishedTrackId) return@collect
                 lastPublishedTrackId = item.mediaId
                 Logger.i(TAG, "Host publishing track change: ${item.mediaId}")
-                val data = handler.queueData.value as? QueueData.Data
+                val queue = handler.queueData.value
                 val control = handler.controlState.value
                 session.sendPlaybackAction(
                     action = PlaybackActions.CHANGE_TRACK,
@@ -504,8 +508,8 @@ class ListenTogetherPlaybackBridge(
                     trackId = item.mediaId,
                     position = 0L,
                     trackInfo = item.toTrackInfo(),
-                    queue = upcoming(data),
-                    queueTitle = data?.playlistName.orEmpty(),
+                    queue = upcoming(queue),
+                    queueTitle = queue?.data?.playlistName.orEmpty(),
                     shuffle = control.isShuffle,
                     repeat = control.repeatState.wire(),
                 )
@@ -664,7 +668,7 @@ class ListenTogetherPlaybackBridge(
     private suspend fun followRoomRepeat() {
         var own: Int? = null
         repository.room
-            .map { Triple(it.inRoom, it.isHost, it.repeat) }
+            .map { Triple(it.inRoom && !it.controllerOnly, it.isHost, it.repeat) }
             .distinctUntilChanged()
             .collect { (inRoom, isHost, repeat) ->
                 withContext(Dispatchers.Main) {
@@ -736,7 +740,5 @@ class ListenTogetherPlaybackBridge(
         const val SEEK_DETECT_MS = 2_500L
         const val READY_BUFFER_PERCENT = 5
 
-        /** Upcoming rows a room message carries, as desktop sends: the server caps a message's size. */
-        const val MAX_UPCOMING = 50
     }
 }

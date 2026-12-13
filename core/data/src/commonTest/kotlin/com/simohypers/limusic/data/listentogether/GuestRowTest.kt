@@ -1,5 +1,7 @@
 package com.simohypers.limusic.data.listentogether
 
+import com.simohypers.limusic.domain.data.model.listentogether.RoomTrack
+import com.simohypers.limusic.domain.mediaservice.handler.QueueData
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -8,6 +10,14 @@ import kotlin.test.assertNull
 class GuestRowTest {
     // The guest was sent b (playing), c, d: the row that can't cross the wire is not counted.
     private val q = listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "LOCAL:/x.mp3", "ccccccccccc", "ddddddddddd")
+
+    @Test
+    fun hostPublishesTheSameUpcomingRowsTheGuestControls() {
+        val tracks = q.map { RoomTrack(id = it, title = it, artist = "").toTrack() }
+        val queue = QueueData(data = QueueData.Data(listTracks = tracks))
+        assertEquals(listOf("ccccccccccc", "ddddddddddd"), queue.upcomingForRoom(1).map { it.videoId })
+        assertEquals(emptyList(), queue.upcomingForRoom(q.lastIndex))
+    }
 
     @Test
     fun aGuestRowIsCountedAsTheGuestSeesIt() {

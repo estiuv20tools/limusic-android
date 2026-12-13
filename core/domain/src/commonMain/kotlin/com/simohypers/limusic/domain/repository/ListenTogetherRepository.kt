@@ -18,11 +18,12 @@ interface ListenTogetherRepository {
 
     fun disconnect()
 
-    fun createRoom(username: String)
+    fun createRoom(username: String, inPerson: Boolean = false)
 
     fun joinRoom(
         roomCode: String,
         username: String,
+        inPerson: Boolean = false,
     )
 
     /** Gives up on a join that has not been answered. Local only. */
@@ -53,6 +54,8 @@ interface ListenTogetherRepository {
 
     /** Re-syncs a guest with the room after it has driven its own transport. */
     fun requestSync()
+
+    fun currentPosition(): Long
 
     fun clearError()
 }

@@ -1,0 +1,7 @@
+<resources>
+    <string name="car_room">In-person room</string>
+    <string name="car_room_scan">Scan with Limusic</string>
+    <string name="car_room_error">Check your room on the phone</string>
+    <string name="car_room_accept">Admit</string>
+    <string name="car_room_decline">Decline</string>
+</resources>

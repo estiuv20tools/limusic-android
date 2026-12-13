@@ -24,6 +24,7 @@ class RoomQrDecodeTest {
         listOf(
             ListenTogetherViewModel.makeLink("", "QWERTYUP"),
             ListenTogetherViewModel.makeLink("", "12345678"),
+            ListenTogetherViewModel.makeLink("", "PAB12CD34"),
             ListenTogetherViewModel.makeLink("wss://sync.example.org/ws", "ZXCVBNM1"),
             ListenTogetherViewModel.makeLink("ws://192.168.100.200:8099/ws", "ASDFGHJK"),
         )

@@ -1,0 +1,7 @@
+<resources>
+    <string name="car_room">Sala presencial</string>
+    <string name="car_room_scan">Escanea con LiMusic</string>
+    <string name="car_room_error">Revisa la sala en el teléfono</string>
+    <string name="car_room_accept">Admitir</string>
+    <string name="car_room_decline">Rechazar</string>
+</resources>

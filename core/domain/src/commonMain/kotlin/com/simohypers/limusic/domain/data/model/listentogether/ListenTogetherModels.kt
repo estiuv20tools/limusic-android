@@ -53,6 +53,7 @@ data class ListenTogetherRoom(
     val roomCode: String? = null,
     val selfUserId: String = "",
     val isHost: Boolean = false,
+    val inPerson: Boolean = false,
     val members: List<RoomMember> = emptyList(),
     val joinRequests: List<RoomJoinRequest> = emptyList(),
     val suggestions: List<RoomSuggestion> = emptyList(),
@@ -71,6 +72,8 @@ data class ListenTogetherRoom(
     val shuffle: Boolean = false,
     val repeat: String = "",
 ) {
+    val controllerOnly: Boolean get() = inRoom && inPerson && !isHost
+    val inviteCode: String get() = if (inPerson && roomCode != null) "P$roomCode" else roomCode.orEmpty()
     val inRoom: Boolean get() = roomCode != null
     val isConnected: Boolean get() = connection is RoomConnection.Connected
 }

@@ -62,15 +62,16 @@ class ListenTogetherRepositoryImpl(
 
     override fun disconnect() = session.disconnect()
 
-    override fun createRoom(username: String) {
-        session.createRoom(username)
+    override fun createRoom(username: String, inPerson: Boolean) {
+        session.createRoom(username, inPerson)
     }
 
     override fun joinRoom(
         roomCode: String,
         username: String,
+        inPerson: Boolean,
     ) {
-        session.joinRoom(roomCode, username)
+        session.joinRoom(roomCode, username, inPerson)
     }
 
     override fun cancelJoin() = session.cancelJoin()
@@ -109,6 +110,8 @@ class ListenTogetherRepositoryImpl(
 
     override fun guestControl(action: LinkRemote) = session.guestControl(action.toProtocol())
 
+    override fun currentPosition(): Long = session.state.value.let { session.positionAt(it.position, it.isPlaying) }
+
     override fun requestSync() {
         session.requestSync()
     }
@@ -121,6 +124,7 @@ private fun ListenTogetherState.toDomain() =
         connection = connection.toDomain(),
         roomCode = roomCode,
         selfUserId = selfUserId,
+        inPerson = inPerson,
         isHost = isHost,
         members = members.map { it.toDomain() },
         joinRequests = joinRequests.map { it.toDomain() },

@@ -56,6 +56,7 @@ data class ListenTogetherState(
     val roomCode: String? = null,
     val selfUserId: String = "",
     val isHost: Boolean = false,
+    val inPerson: Boolean = false,
     val members: List<RoomMember> = emptyList(),
     val joinRequests: List<PendingJoin> = emptyList(),
     val suggestions: List<PendingSuggestion> = emptyList(),
@@ -154,20 +155,27 @@ class ListenTogetherSession(
         _state.value = ListenTogetherState()
     }
 
-    fun createRoom(username: String) =
+    fun createRoom(username: String, inPerson: Boolean = false) =
         launch {
             pendingUsername = username.trim()
-            client.send(MessageTypes.CREATE_ROOM, CreateRoomPayload(username = pendingUsername))
+            pendingInPerson = inPerson
+            val participant = InPersonRoom.participant(pendingUsername, inPerson)
+            if (!client.send(MessageTypes.CREATE_ROOM, CreateRoomPayload(username = participant))) {
+                _state.update { it.copy(error = "Not connected") }
+            }
         }
 
     fun joinRoom(
         roomCode: String,
         username: String,
+        inPerson: Boolean = false,
     ) = launch {
         pendingUsername = username.trim()
+        pendingInPerson = inPerson
         val code = roomCode.trim().uppercase()
         _state.update { it.copy(pendingJoinCode = code, error = null) }
-        val sent = client.send(MessageTypes.JOIN_ROOM, JoinRoomPayload(roomCode = code, username = pendingUsername))
+        val participant = InPersonRoom.participant(pendingUsername, inPerson)
+        val sent = client.send(MessageTypes.JOIN_ROOM, JoinRoomPayload(roomCode = code, username = participant))
         if (!sent) {
             _state.update { it.copy(pendingJoinCode = null, error = "Not connected") }
         }
@@ -385,6 +393,7 @@ class ListenTogetherSession(
                         roomCode = p.roomCode,
                         selfUserId = p.userId,
                         isHost = true,
+                        inPerson = pendingInPerson,
                         // The server sends no member list for a brand-new room: the host is alone
                         // in it, and USER_JOINED carries everyone who arrives afterwards.
                         members = listOf(RoomMember(p.userId, pendingUsername, isHost = true, isConnected = true)),
@@ -395,6 +404,12 @@ class ListenTogetherSession(
 
             MessageTypes.JOIN_APPROVED -> {
                 val p = payload as? JoinApprovedPayload ?: return
+                val inPerson = pendingInPerson
+                if (inPerson != InPersonRoom.hasCompatibleHost(p.state)) {
+                    disconnect()
+                    _state.update { it.copy(error = "Incompatible room") }
+                    return
+                }
                 // Ask for the current state explicitly: JoinApproved carries whatever the server
                 // last heard, which is nothing at all if the host has not issued a command yet.
                 launch { client.send(MessageTypes.REQUEST_SYNC, null) }
@@ -403,6 +418,7 @@ class ListenTogetherSession(
                         roomCode = p.roomCode,
                         selfUserId = p.userId,
                         isHost = false,
+                        inPerson = inPerson,
                         pendingJoinCode = null,
                         members = p.state?.users.orEmpty().map { u -> u.toMember() },
                         queue = p.state?.queue.orEmpty(),
@@ -418,8 +434,22 @@ class ListenTogetherSession(
 
             // The server's flag is the truth after a drop; as host, ours may need sending again.
             MessageTypes.RECONNECTED -> {
-                val st = (payload as? ReconnectedPayload)?.state ?: return
-                _state.update { it.copy(guestControl = st.guestControl, shuffle = st.shuffle, repeat = st.repeat.ifEmpty { it.repeat }) }
+                val resumed = payload as? ReconnectedPayload ?: return
+                val st = resumed.state ?: return
+                val current = _state.value
+                if (current.inPerson && (resumed.isHost != current.isHost || !InPersonRoom.hasCompatibleHost(st))) {
+                    leaveRoom()
+                    return
+                }
+                _state.update {
+                    it.copy(
+                        guestControl = st.guestControl,
+                        shuffle = st.shuffle,
+                        repeat = st.repeat.ifEmpty { it.repeat },
+                        members = if (it.inPerson) st.users.map { user -> user.toMember() } else it.members,
+                    )
+                }
+                if (current.inPerson && !current.isHost) requestSync()
                 announceGuestControl()
             }
 
@@ -444,6 +474,10 @@ class ListenTogetherSession(
 
             MessageTypes.JOIN_REQUEST -> {
                 val p = payload as? JoinRequestPayload ?: return
+                if (_state.value.inPerson != InPersonRoom.compatible(p.username)) {
+                    rejectJoin(p.userId)
+                    return
+                }
                 if (joinAnswer(_state.value, p.userId, autoAdmit) == JoinAnswer.APPROVE) {
                     // The toast comes with `user_joined`, once they are actually in.
                     launch { client.send(MessageTypes.APPROVE_JOIN, ApproveJoinPayload(userId = p.userId)) }
@@ -453,7 +487,7 @@ class ListenTogetherSession(
                     if (joinAnswer(s, p.userId, autoAdmit) == JoinAnswer.KNOWN) {
                         s
                     } else {
-                        s.copy(joinRequests = s.joinRequests + PendingJoin(p.userId, p.username))
+                        s.copy(joinRequests = s.joinRequests + PendingJoin(p.userId, InPersonRoom.displayName(p.username)))
                     }
                 }
             }
@@ -465,13 +499,13 @@ class ListenTogetherSession(
                     val rest = s.joinRequests.filterNot { it.userId == p.userId }
                     new = s.members.none { it.userId == p.userId }
                     if (new) {
-                        s.copy(joinRequests = rest, members = s.members + RoomMember(p.userId, p.username, isHost = false, isConnected = true))
+                        s.copy(joinRequests = rest, members = s.members + RoomMember(p.userId, InPersonRoom.displayName(p.username), isHost = false, isConnected = true))
                     } else {
                         s.copy(joinRequests = rest)
                     }
                 }
                 // Nobody tapped anything, so the host would not know otherwise.
-                if (new && autoAdmit && _state.value.isHost) _admitted.tryEmit(p.username)
+                if (new && autoAdmit && _state.value.isHost) _admitted.tryEmit(InPersonRoom.displayName(p.username))
             }
 
             MessageTypes.USER_LEFT -> {
@@ -491,6 +525,12 @@ class ListenTogetherSession(
 
             MessageTypes.HOST_CHANGED -> {
                 val p = payload as? HostChangedPayload ?: return
+                // A relay elects a successor when the owner leaves. A controller
+                // must never take over the speaker or publish its private queue.
+                if (_state.value.inPerson) {
+                    leaveRoom()
+                    return
+                }
                 _state.update { s ->
                     s.copy(
                         isHost = p.newHostId == s.selfUserId,
@@ -518,7 +558,7 @@ class ListenTogetherSession(
                         position = p.position,
                         // Only replace the queue when the server actually sent one — sync_state
                         // with an empty queue means "nothing to say", not "the queue is empty".
-                        queue = p.queue.ifEmpty { it.queue },
+                        queue = if (it.inPerson) p.queue else p.queue.ifEmpty { it.queue },
                         // The server worked the position out at lastUpdate. Left at the last
                         // command's time, positionAt added the time since then a second time and a
                         // guest resuming from a pause landed that far ahead of the room.
@@ -544,7 +584,11 @@ class ListenTogetherSession(
                                 else -> it.isPlaying
                             },
                         position = if (p.action == PlaybackActions.SYNC_QUEUE) it.position else p.position,
-                        queue = p.queue.ifEmpty { it.queue },
+                        queue = when {
+                            it.inPerson && p.action == PlaybackActions.SYNC_QUEUE -> p.queue
+                            it.inPerson && p.action == PlaybackActions.CHANGE_TRACK -> p.queue
+                            else -> p.queue.ifEmpty { it.queue }
+                        },
                         // sync_queue carries no time either, so the position above keeps its own.
                         lastActionServerTime =
                             if (p.action == PlaybackActions.SYNC_QUEUE) it.lastActionServerTime else p.capturedAtServerTime,
@@ -561,7 +605,7 @@ class ListenTogetherSession(
                     if (s.suggestions.any { it.suggestionId == p.suggestionId }) {
                         s
                     } else {
-                        s.copy(suggestions = s.suggestions + PendingSuggestion(p.suggestionId, p.fromUsername, track))
+                        s.copy(suggestions = s.suggestions + PendingSuggestion(p.suggestionId, InPersonRoom.displayName(p.fromUsername), track))
                     }
                 }
             }
@@ -588,6 +632,7 @@ class ListenTogetherSession(
      * host has to appear in their own member list like everyone else.
      */
     private var pendingUsername: String = ""
+    private var pendingInPerson = false
 }
 
 /**
@@ -650,7 +695,7 @@ internal fun toAdmit(
 private fun UserInfo.toMember() =
     RoomMember(
         userId = userId,
-        username = username,
+        username = InPersonRoom.displayName(username),
         isHost = isHost,
         isConnected = isConnected,
     )

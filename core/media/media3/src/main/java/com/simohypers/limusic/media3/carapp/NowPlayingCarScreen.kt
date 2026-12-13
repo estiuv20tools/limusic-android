@@ -24,7 +24,7 @@ import org.koin.core.component.inject
  * Now-playing screen for Android Auto. The host renders artwork, seek bar and
  * transport controls from the MediaSession token registered by
  * [LimusicCarSession]; the app only owns the header — queue name as title
- * plus a queue button, which the classic media surface never allowed us to
+ * plus invitation and queue buttons, which the classic media surface never allowed us to
  * customize.
  */
 internal class NowPlayingCarScreen(
@@ -59,6 +59,12 @@ internal class NowPlayingCarScreen(
                 Header
                     .Builder()
                     .setTitle(queueTitle ?: "Queue")
+                    .addEndHeaderAction(
+                        Action.Builder()
+                            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_room)).build())
+                            .setOnClickListener { screenManager.push(InPersonCarScreen(carContext)) }
+                            .build(),
+                    )
                     .addEndHeaderAction(
                         Action
                             .Builder()

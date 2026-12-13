@@ -49,6 +49,7 @@ dependencies {
 
     implementation(projects.common)
     implementation(projects.domain)
+    implementation(libs.zxing.core)
 
     // Koin
     implementation(platform(libs.koin.bom))

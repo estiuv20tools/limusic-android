@@ -92,18 +92,19 @@ class LinkAwareMediaPlayerHandler(
 
     /** The device this phone controls, as it last reported, with [sent] laid over it. */
     private val remote: StateFlow<DeviceLink?> =
-        combine(deviceLink.link, sent) { link, s ->
+        combine(deviceLink.link, sent, listenTogether.room) { link, s, room ->
             when {
-                !link.controlling -> null
+                room.controllerOnly || !link.controlling -> null
                 s != null && s.reportedAt == link.updatedAtMs -> link.copy(isPlaying = s.playing, positionMs = s.positionMs, updatedAtMs = s.atMs)
                 else -> link
             }
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val remoteTrack: StateFlow<Track?> =
-        remote
-            .map { it?.track?.toTrack() }
-            .distinctUntilChanged()
+        combine(remote, listenTogether.room) { link, room ->
+            if (room.controllerOnly) room.currentTrack else link?.track
+        }.distinctUntilChanged()
+            .map { it?.toTrack() }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
@@ -119,10 +120,15 @@ class LinkAwareMediaPlayerHandler(
     )
 
     private val remoteQueue: StateFlow<RemoteQueue?> =
-        remote
-            .map { link ->
+        combine(remote, listenTogether.room) { link, room ->
                 val q = link?.playerQueue
                 when {
+                    room.controllerOnly -> RemoteQueue(
+                        tracks = (listOfNotNull(room.currentTrack) + room.queue).map { it.toTrack() },
+                        current = 0,
+                        offset = 0,
+                        source = room.inviteCode,
+                    )
                     link == null -> null
                     q != null && q.items.isNotEmpty() -> RemoteQueue(q.items.map { it.toTrack() }, q.current.coerceIn(0, q.items.lastIndex), q.offset, q.source)
                     link.track != null -> RemoteQueue((listOf(link.track!!) + link.queue).map { it.toTrack() }, 0, -1, null)
@@ -184,6 +190,8 @@ class LinkAwareMediaPlayerHandler(
             if (room.inRoom && !room.isHost && remote.value == null) {
                 // The host's shuffle; its repeat is this player's own while in the room (the bridge sets it).
                 state.copy(
+                    isPlaying = if (room.controllerOnly) room.isPlaying else state.isPlaying,
+                    repeatState = if (room.controllerOnly) room.repeat.toRepeatState() else state.repeatState,
                     isShuffle = room.shuffle,
                     isDynamicShuffle = false,
                     isNextAvailable = room.guestControl,
@@ -196,8 +204,7 @@ class LinkAwareMediaPlayerHandler(
 
     /** The remote position ticks here, extrapolated from the device's last report. */
     override val simpleMediaState: StateFlow<SimpleMediaState> =
-        remote
-            .map { it != null }
+        combine(remote, listenTogether.room) { link, room -> link != null || room.controllerOnly }
             .distinctUntilChanged()
             .flatMapLatest { controlling ->
                 if (!controlling) {
@@ -205,9 +212,8 @@ class LinkAwareMediaPlayerHandler(
                 } else {
                     flow {
                         while (true) {
-                            val link = remote.value ?: break
-                            emit(SimpleMediaState.Progress(link.positionNow()))
-                            delay(if (link.isPlaying) TICK_MS else PAUSED_TICK_MS)
+                            emit(SimpleMediaState.Progress(getProgress()))
+                            delay(if (controlState.value.isPlaying) TICK_MS else PAUSED_TICK_MS)
                         }
                     }
                 }
@@ -250,6 +256,11 @@ class LinkAwareMediaPlayerHandler(
     private var pendingQueue: QueueData.Data? = null
 
     override suspend fun onPlayerEvent(playerEvent: PlayerEvent) {
+        if (listenTogether.room.value.controllerOnly) {
+            if (playerEvent == PlayerEvent.ToggleLike) return toggleLike()
+            if (!guestControl(playerEvent)) hostOnly()
+            return
+        }
         if (remote.value == null && guestControl(playerEvent)) return
         val own = playerEvent == PlayerEvent.PlayPause || playerEvent == PlayerEvent.Stop || playerEvent == PlayerEvent.ToggleLike || playerEvent is PlayerEvent.UpdateVolume
         if (!own && hostOnly()) return
@@ -284,7 +295,7 @@ class LinkAwareMediaPlayerHandler(
     }
 
     override fun toggleLike() {
-        if (remote.value == null) return local.toggleLike()
+        if (remote.value == null && !listenTogether.room.value.controllerOnly) return local.toggleLike()
         val track = remoteTrack.value?.takeIf { !it.isLocalFile() } ?: return
         val liked = remoteSong.value?.takeIf { it.videoId == track.videoId }?.liked == true
         scope.launch {
@@ -295,7 +306,7 @@ class LinkAwareMediaPlayerHandler(
     }
 
     override fun like(liked: Boolean) {
-        if (remote.value == null) local.like(liked)
+        if (remote.value == null && !listenTogether.room.value.controllerOnly) local.like(liked)
     }
 
     override fun setQueueData(queueData: QueueData.Data) {
@@ -397,7 +408,7 @@ class LinkAwareMediaPlayerHandler(
     }
 
     override suspend fun moveItemToPlayNext(position: Int) {
-        if (guestMove(position, local.currentOrderIndex() + 1) || hostOnly()) return
+        if (guestMove(position, currentOrderIndex() + 1) || hostOnly()) return
         if (remote.value == null) return local.moveItemToPlayNext(position)
         val q = remoteQueue.value?.takeIf { it.offset >= 0 } ?: return
         deviceLink.remote(LinkRemote.Move(q.offset + position, q.offset + q.current + 1))
@@ -429,11 +440,18 @@ class LinkAwareMediaPlayerHandler(
 
     override fun currentOrderIndex(): Int = remoteQueue.value?.current ?: local.currentOrderIndex()
 
-    override fun getCurrentMediaItem(): GenericMediaItem? = if (remote.value != null) nowPlaying.value else local.getCurrentMediaItem()
+    override fun getCurrentMediaItem(): GenericMediaItem? = if (remote.value != null || listenTogether.room.value.controllerOnly) nowPlaying.value else local.getCurrentMediaItem()
 
-    override fun getPlayerDuration(): Long = remote.value?.durationMs() ?: local.getPlayerDuration()
+    override fun getPlayerDuration(): Long {
+        val room = listenTogether.room.value
+        if (room.controllerOnly) return room.currentTrack?.durationMs ?: 0L
+        return remote.value?.durationMs() ?: local.getPlayerDuration()
+    }
 
-    override fun getProgress(): Long = remote.value?.positionNow() ?: local.getProgress()
+    override fun getProgress(): Long {
+        if (listenTogether.room.value.controllerOnly) return listenTogether.currentPosition()
+        return remote.value?.positionNow() ?: local.getProgress()
+    }
 
     /** True when this phone is a guest in a room, after handing [tracks] to the host. */
     private fun suggestToHost(tracks: List<Track>): Boolean {
@@ -456,7 +474,7 @@ class LinkAwareMediaPlayerHandler(
         if (!room.inRoom || room.isHost || !room.guestControl || !room.isConnected) return false
         return when (event) {
             PlayerEvent.PlayPause -> {
-                val play = !controlState.value.isPlaying
+                val play = if (room.controllerOnly) !room.isPlaying else !controlState.value.isPlaying
                 play != room.isPlaying && toHost(if (play) LinkRemote.Play else LinkRemote.Pause)
             }
             PlayerEvent.Next -> toHost(LinkRemote.Next)
@@ -465,6 +483,15 @@ class LinkAwareMediaPlayerHandler(
             // Here at once too, so the bar doesn't jump back while the host's broadcast is on its
             // way; that broadcast then finds this player already there.
             PlayerEvent.Backward, PlayerEvent.Forward, is PlayerEvent.UpdateProgress -> {
+                if (room.controllerOnly) {
+                    val target = when (event) {
+                        PlayerEvent.Backward -> getProgress() - SKIP_MS
+                        PlayerEvent.Forward -> getProgress() + SKIP_MS
+                        is PlayerEvent.UpdateProgress -> (getPlayerDuration() * event.newProgress / 100).toLong()
+                        else -> return false
+                    }
+                    return toHost(LinkRemote.Seek(target.coerceIn(0L, getPlayerDuration().coerceAtLeast(0L))))
+                }
                 local.onPlayerEvent(event)
                 toHost(LinkRemote.Seek(local.player.currentPosition))
                 true
@@ -488,6 +515,7 @@ class LinkAwareMediaPlayerHandler(
      * after it (the guest's queue is the host's upcoming). Null for a row before the playing one.
      */
     private fun wireRow(index: Int): Pair<Int, String>? {
+        if (listenTogether.room.value.controllerOnly) return row(index)
         val at = index - local.currentOrderIndex()
         val id = local.queueData.value?.data?.listTracks?.getOrNull(index)?.videoId ?: return null
         return (at to id).takeIf { at >= 0 }
@@ -498,7 +526,7 @@ class LinkAwareMediaPlayerHandler(
         from: Int,
         to: Int,
     ): Boolean {
-        val current = local.currentOrderIndex()
+        val current = if (listenTogether.room.value.controllerOnly) 0 else local.currentOrderIndex()
         return from - current > 0 && to - current >= 0 && toHost(LinkRemote.Move(from - current, to - current))
     }
 

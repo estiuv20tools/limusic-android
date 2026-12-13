@@ -16,6 +16,14 @@ class RoomLinkTest {
     }
 
     @Test
+    fun inPersonCodesKeepTheModeAcrossQrAndManualInvites() {
+        val link = makeLink("wss://sync.example.org/ws", "PAB12CD34")
+        assertEquals("PAB12CD34@sync.example.org", inviteOfLink(link))
+        assertEquals("wss://sync.example.org/ws" to "PAB12CD34", parseInvite(inviteOfLink(link)!!))
+        assertEquals("P1234567", inviteOfLink(makeLink("", "P1234567")))
+    }
+
+    @Test
     fun customServerRoundTripsToTheSameInvite() {
         for (server in listOf("wss://sync.example.org/ws", "ws://127.0.0.1:8099/ws", "wss://host:8443/custom/path")) {
             val link = makeLink(server, "QWERTY12")

@@ -1205,4 +1205,12 @@
     <string name="stats_empty_title">Tus estadísticas inician aquí</string>
     <string name="stats_empty">Reproduce algunas canciones y esta pagina se llenara con lo que escuchas, cuando y por cuanto tiempo.</string>
     <string name="stats_on_device">Se cuenta según lo que reproduzcas en Limusic, en este teléfono y en cualquier dispositivo vinculado con el que compartas historial. Permanece en tus dispositivos.</string>
+    <string name="ltd_in_person">Sala presencial</string>
+    <string name="ltd_in_person_hint">Solo tu dispositivo reproduce el audio. Los invitados agregan canciones desde sus celulares.</string>
+    <string name="ltd_remote">Sala remota</string>
+    <string name="ltd_controller">Agrega canciones desde Buscar. El audio suena en el dispositivo anfitrión.</string>
+    <string name="ltd_previous">Canción anterior</string>
+    <string name="ltd_next">Siguiente canción</string>
+    <string name="ltd_end">Cerrar sala</string>
+    <string name="ltd_leave_controller">Saldrás de la cola compartida.</string>
 </resources>

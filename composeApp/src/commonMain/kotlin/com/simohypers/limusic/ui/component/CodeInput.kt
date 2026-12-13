@@ -40,7 +40,7 @@ fun codeOf(
 ) = invite.substringBefore('@').uppercase().filter { it.isLetterOrDigit() }.take(length)
 
 /**
- * One box per character of a code: a Listen Together room (8) or a device-link pairing code (6).
+ * One box per character of a code: a Listen Together room (8 or 9) or a device-link pairing code (6).
  * Typing keeps letters and digits; a pasted desktop invite (`CODE@host`) is kept whole so its
  * server still applies, with the boxes showing its code.
  */
@@ -48,6 +48,7 @@ fun codeOf(
 fun CodeInput(
     invite: String,
     length: Int,
+    optionalLast: Boolean = false,
     onInviteChange: (String) -> Unit,
 ) {
     val code = codeOf(invite, length)
@@ -59,7 +60,11 @@ fun CodeInput(
 
     BasicTextField(
         value = fieldValue,
-        onValueChange = { onInviteChange(if ('@' in it.text) it.text.trim() else codeOf(it.text, length)) },
+        onValueChange = {
+            val input = it.text.trim()
+            val limit = if (optionalLast && !input.startsWith("P", ignoreCase = true)) length - 1 else length
+            onInviteChange(if ('@' in input) input else codeOf(input, limit))
+        },
         singleLine = true,
         textStyle = LocalTextStyle.current.copy(color = Color.Transparent),
         cursorBrush = SolidColor(Color.Transparent),
@@ -69,7 +74,8 @@ fun CodeInput(
             // Zero-sized but composed: without it nothing holds the cursor and the field takes no input.
             Box(Modifier.size(0.dp)) { innerTextField() }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                repeat(length) { index ->
+                val boxes = if (optionalLast && !code.startsWith('P')) length - 1 else length
+                repeat(boxes) { index ->
                     // The caret is drawn by hand because the field that owns it is zero-sized.
                     val isCaret = index == code.length
                     Box(

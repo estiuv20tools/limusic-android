@@ -1299,4 +1299,12 @@
     <string name="spotify_import_error_not_found">Couldn't find that on YouTube Music.</string>
     <string name="spotify_import_error_signed_out">Your YouTube Music sign-in expired. Sign in again and try again.</string>
     <string name="spotify_import_error_cooldown">YouTube Music asked Limusic to slow down, so imports are paused until %1$s. Everything found so far is saved.</string>
+    <string name="ltd_in_person">In-person room</string>
+    <string name="ltd_in_person_hint">Only your device plays audio. Guests add songs from their phones.</string>
+    <string name="ltd_remote">Remote room</string>
+    <string name="ltd_controller">Add songs from Search. Audio plays on the host device.</string>
+    <string name="ltd_previous">Previous track</string>
+    <string name="ltd_next">Next track</string>
+    <string name="ltd_end">End room</string>
+    <string name="ltd_leave_controller">You will leave the shared queue.</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.simohypers.limusic.data.di
 
+import com.simohypers.limusic.data.listentogether.InPersonHostImpl
+import com.simohypers.limusic.domain.repository.InPersonHost
 import com.simohypers.limusic.common.AppIdentity
 import com.simohypers.limusic.common.Config
 import com.simohypers.limusic.data.listentogether.DeviceLinkBridge
@@ -51,6 +53,8 @@ val listenTogetherModule =
                 scope = get<CoroutineScope>(named(Config.SERVICE_SCOPE)),
             )
         }
+
+        single<InPersonHost> { InPersonHostImpl(get(), get(), get()) }
 
         // createdAtStart: the bridge has to be listening before the user joins anything, otherwise
         // the first track change of a room is missed and the guest sits in silence.

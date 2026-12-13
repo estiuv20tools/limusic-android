@@ -1,5 +1,7 @@
 package com.simohypers.limusic.viewModel
 
+import com.simohypers.limusic.domain.data.model.listentogether.LinkRemote
+import com.simohypers.limusic.domain.data.model.listentogether.RoomInvite
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eygraber.uri.Uri
@@ -94,7 +96,12 @@ class ListenTogetherViewModel(
         }
 
     /** On the server picked in the ⋮ sheet. */
-    fun host(name: String) = start(name, server = null) { repository.createRoom(name) }
+    fun host(name: String, inPerson: Boolean) =
+        start(name, server = null) { repository.createRoom(name, inPerson) }
+
+    fun control(action: LinkRemote) {
+        if (repository.room.value.controllerOnly) repository.guestControl(action)
+    }
 
     fun saveName(name: String) = viewModelScope.launch { dataStore.putString(KEY_NAME, name) }
 
@@ -113,9 +120,10 @@ class ListenTogetherViewModel(
         invite: String,
     ): Boolean {
         val (server, code) = parseInvite(invite) ?: return false
-        if (code.isEmpty()) return false
+        if (!validCode(code)) return false
+        val inPerson = code.length == ROOM_CODE_LENGTH + 1
         // A bare code is what a host on the default server sends, so it means the default.
-        start(name, normalize(server)) { repository.joinRoom(code, name) }
+        start(name, normalize(server)) { repository.joinRoom(code.takeLast(ROOM_CODE_LENGTH), name, inPerson) }
         return true
     }
 
@@ -171,15 +179,11 @@ class ListenTogetherViewModel(
 
     companion object {
         const val DEFAULT_SERVER_URL = ListenTogetherPrefs.DEFAULT_SERVER_URL
-        private const val KEY_NAME = "lt_name"
+        private const val KEY_NAME = ListenTogetherPrefs.NAME
         const val MAX_NAME_LENGTH = 24
         private val CONNECT_TIMEOUT = 15.seconds
 
-        /** What a guest has to be sent: the bare code on the default server, else `CODE@host`. */
-        fun makeInvite(
-            server: String,
-            code: String,
-        ): String = if (server.isEmpty()) code else code + "@" + server.removePrefix("wss://").removeSuffix("/ws")
+        fun makeInvite(server: String, code: String) = RoomInvite.makeInvite(server, code)
 
         /** (server, code) from an invite; server is empty for a bare code. Desktop's parser. */
         fun parseInvite(raw: String): Pair<String, String>? {
@@ -198,23 +202,13 @@ class ListenTogetherViewModel(
 
         /** The sync server's room codes: eight capital letters and digits. */
         const val ROOM_CODE_LENGTH = 8
+        private val invitePattern = Regex("P?[A-Z0-9]{8}")
 
-        /** The deep link host a room's QR code points at. */
-        const val LINK_HOST = "listen"
+        fun validCode(code: String): Boolean = invitePattern.matches(code)
 
-        /**
-         * What a room's QR code holds: `limusic://listen?room=CODE`, plus `&server=` with the same
-         * host part a `CODE@host` invite carries when the room is not on the default server. A
-         * camera app opens it as a deep link, the in-app scanner reads it with [inviteOfLink].
-         */
-        fun makeLink(
-            server: String,
-            code: String,
-        ): String {
-            val link = "limusic://$LINK_HOST?room=$code"
-            if (server.isEmpty()) return link
-            return link + "&server=" + percentEncode(makeInvite(server, code).substringAfter('@'))
-        }
+        const val LINK_HOST = RoomInvite.LINK_HOST
+
+        fun makeLink(server: String, code: String) = RoomInvite.makeLink(server, code)
 
         /**
          * The invite a room link stands for (`CODE`, or `CODE@host`), or null when [text] is
@@ -226,26 +220,11 @@ class ListenTogetherViewModel(
                 val uri = Uri.parse(text.trim())
                 if (!uri.scheme.equals("limusic", ignoreCase = true) || !uri.host.equals(LINK_HOST, ignoreCase = true)) return null
                 val code = uri.getQueryParameter("room")?.trim()?.uppercase() ?: return null
-                if (code.length != ROOM_CODE_LENGTH || !code.all { it in 'A'..'Z' || it in '0'..'9' }) return null
+                if (!validCode(code)) return null
                 val server = uri.getQueryParameter("server")?.trim().orEmpty()
                 if (server.any { it.isWhitespace() || it in "@?#" }) return null
                 if (server.isEmpty()) code else "$code@$server"
             }.getOrNull()
         }
-
-        /** Everything but RFC 3986's unreserved characters as %XX, so `ws://host:port/ws` survives a query. */
-        private fun percentEncode(s: String): String =
-            buildString {
-                s.encodeToByteArray().forEach { b ->
-                    val c = b.toInt().toChar()
-                    if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "-._~") {
-                        append(c)
-                    } else {
-                        append('%').append(HEX[(b.toInt() shr 4) and 0xF]).append(HEX[b.toInt() and 0xF])
-                    }
-                }
-            }
-
-        private const val HEX = "0123456789ABCDEF"
     }
 }

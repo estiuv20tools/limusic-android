@@ -1,6 +1,27 @@
 package com.simohypers.limusic.ui.screen.home
 
 import com.simohypers.limusic.ui.theme.rounded
+import limusic.composeapp.generated.resources.ltd_in_person
+import limusic.composeapp.generated.resources.ltd_in_person_hint
+import limusic.composeapp.generated.resources.ltd_remote
+import limusic.composeapp.generated.resources.ltd_controller
+import limusic.composeapp.generated.resources.ltd_previous
+import limusic.composeapp.generated.resources.ltd_next
+import limusic.composeapp.generated.resources.ltd_end
+import limusic.composeapp.generated.resources.ltd_leave_controller
+import limusic.composeapp.generated.resources.queue
+import limusic.composeapp.generated.resources.move_up
+import limusic.composeapp.generated.resources.move_down
+import limusic.composeapp.generated.resources.play
+import limusic.composeapp.generated.resources.pause
+import limusic.composeapp.generated.resources.empty_queue
+import com.simohypers.limusic.ui.icon.KeyboardArrowDown
+import com.simohypers.limusic.ui.icon.SkipNext
+import com.simohypers.limusic.ui.icon.SkipPrevious
+import com.simohypers.limusic.ui.icon.Pause
+import com.simohypers.limusic.ui.icon.PlayArrow
+import androidx.compose.ui.draw.rotate
+import com.simohypers.limusic.domain.data.model.listentogether.LinkRemote
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -210,7 +231,7 @@ fun ListenTogetherScreen(
     LaunchedEffect(linkInvite) {
         val link = linkInvite ?: return@LaunchedEffect
         sharedViewModel.requestListenInvite(null)
-        val code = codeOf(link, ListenTogetherViewModel.ROOM_CODE_LENGTH)
+        val code = codeOf(link, ROOM_CODE_LENGTH + 1).takeLast(ROOM_CODE_LENGTH)
         when {
             code == (state.roomCode ?: state.pendingJoinCode) -> Unit
             state.inRoom || waiting -> sharedViewModel.makeToast(getString(Res.string.ltd_in_another_room))
@@ -232,7 +253,7 @@ fun ListenTogetherScreen(
             onBack = { navController.navigateUp() },
             windowInsets = WindowInsets(0),
             actions = {
-                if (!waiting && !state.isHost) {
+                if (!waiting && !state.isHost && !state.controllerOnly) {
                     IconButton(onClick = { menu = true }) {
                         Icon(LimusicIcons.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -310,13 +331,13 @@ private fun Start(
     LaunchedEffect(savedName) { savedName?.takeIf { it.isNotEmpty() }?.let { name = it } }
     val nameMissing = localError == Res.string.ltd_err_enter_name || localError == Res.string.ltd_err_name_scan
 
-    val go: (hosting: Boolean, code: String) -> Unit = { hosting, code ->
+    fun go(hosting: Boolean, code: String, inPerson: Boolean = false) {
         localError = null
         viewModel.clearError()
         val n = name.trim()
         when {
             n.isEmpty() -> localError = Res.string.ltd_err_enter_name
-            hosting -> viewModel.host(n)
+            hosting -> viewModel.host(n, inPerson)
             !viewModel.join(n, code) -> localError = Res.string.ltd_err_paste_code
         }
     }
@@ -394,12 +415,24 @@ private fun Start(
 
         SettingCard {
             Row(
+                Modifier.fillMaxWidth().clickable { go(true, invite, inPerson = true) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIcon(LimusicIcons.Groups)
+                Spacer(Modifier.width(12.dp))
+                TitleAndLine(stringResource(Res.string.ltd_in_person), stringResource(Res.string.ltd_in_person_hint), Modifier.weight(1f))
+                Icon(LimusicIcons.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+        }
+
+        SettingCard {
+            Row(
                 Modifier.fillMaxWidth().clickable { go(true, invite) }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RoundIcon(LimusicIcons.Add)
                 Spacer(Modifier.width(12.dp))
-                TitleAndLine(stringResource(Res.string.ltd_start_room), stringResource(Res.string.ltd_start_room_hint), Modifier.weight(1f))
+                TitleAndLine(stringResource(Res.string.ltd_remote), stringResource(Res.string.ltd_start_room_hint), Modifier.weight(1f))
                 Icon(LimusicIcons.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
             }
         }
@@ -412,7 +445,7 @@ private fun Start(
                     TitleAndLine(stringResource(Res.string.ltd_join_room), stringResource(Res.string.ltd_join_room_hint), Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(16.dp))
-                CodeInput(invite, length = ROOM_CODE_LENGTH, onInviteChange = onInvite)
+                CodeInput(invite, length = ROOM_CODE_LENGTH + 1, onInviteChange = onInvite, optionalLast = true)
                 // A pasted or linked invite for someone's own server: say which, before Join goes there.
                 if ('@' in invite) {
                     Text(
@@ -428,7 +461,7 @@ private fun Start(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = { go(false, invite) },
-                        enabled = codeOf(invite, ROOM_CODE_LENGTH).length == ROOM_CODE_LENGTH,
+                        enabled = ListenTogetherViewModel.validCode(invite.substringBefore('@').uppercase()),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) { Text(stringResource(Res.string.ltd_join), color = LocalContentColor.current) }
                     Spacer(Modifier.width(8.dp))
@@ -542,7 +575,12 @@ private fun Room(
     val others = state.members.filter { it.userId != state.selfUserId }
 
     Spacer(Modifier.height(8.dp))
-    CodeCard(state, viewModel, alone = state.isHost && others.isEmpty() && state.joinRequests.isEmpty())
+    if (state.controllerOnly) {
+        SettingLabel(stringResource(Res.string.ltd_in_person))
+        Text(stringResource(Res.string.ltd_controller), style = typo().bodyMedium)
+    } else {
+        CodeCard(state, viewModel, alone = state.isHost && others.isEmpty() && state.joinRequests.isEmpty())
+    }
 
     if (state.isHost && state.joinRequests.isNotEmpty()) {
         SettingLabel(stringResource(Res.string.ltd_join_requests))
@@ -594,6 +632,10 @@ private fun Room(
         }
     }
 
+    if (state.controllerOnly) {
+        InPersonQueue(state, viewModel::control)
+    }
+
     SettingLabel(stringResource(Res.string.ltd_people, state.members.size))
     SettingCard {
         Column(Modifier.padding(vertical = 6.dp)) {
@@ -628,11 +670,13 @@ private fun Room(
             .clickable(onClick = viewModel::leave)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(stringResource(Res.string.ltd_leave_room), style = typo().labelMedium, color = MaterialTheme.colorScheme.error)
+        Text(stringResource(if (state.inPerson && state.isHost) Res.string.ltd_end else Res.string.ltd_leave_room), style = typo().labelMedium, color = MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(2.dp))
         val host = state.members.firstOrNull { it.isHost }?.username.orEmpty()
         Text(
             when {
+                state.controllerOnly -> stringResource(Res.string.ltd_leave_controller)
+                state.inPerson -> stringResource(Res.string.ltd_leave_hint_alone)
                 !state.isHost -> stringResource(Res.string.ltd_leave_hint_guest, host)
                 others.any { it.isConnected } -> stringResource(Res.string.ltd_leave_hint_host)
                 else -> stringResource(Res.string.ltd_leave_hint_alone)
@@ -645,13 +689,57 @@ private fun Room(
     managing?.let { u ->
         val close = { managing = null }
         SettingSheet(title = u.username, onDismiss = close) { colors ->
-            SheetRow(stringResource(Res.string.ltd_make_host), stringResource(Res.string.ltd_make_host_hint, u.username), colors.content, colors.subtitle) {
-                viewModel.transferHost(u.userId)
-                close()
+            if (!state.inPerson) {
+                SheetRow(stringResource(Res.string.ltd_make_host), stringResource(Res.string.ltd_make_host_hint, u.username), colors.content, colors.subtitle) {
+                    viewModel.transferHost(u.userId)
+                    close()
+                }
             }
             SheetRow(stringResource(Res.string.ltd_remove_from_room), stringResource(Res.string.ltd_remove_hint, u.username), MaterialTheme.colorScheme.error, colors.subtitle) {
                 viewModel.kick(u.userId)
                 close()
+            }
+        }
+    }
+}
+
+@Composable
+private fun InPersonQueue(state: ListenTogetherRoom, control: (LinkRemote) -> Unit) {
+    val canControl = state.guestControl && state.isConnected
+    if (canControl) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            IconButton(onClick = { control(LinkRemote.Previous) }) {
+                Icon(LimusicIcons.SkipPrevious, stringResource(Res.string.ltd_previous))
+            }
+            IconButton(onClick = { control(if (state.isPlaying) LinkRemote.Pause else LinkRemote.Play) }) {
+                Icon(
+                    if (state.isPlaying) LimusicIcons.Pause else LimusicIcons.PlayArrow,
+                    stringResource(if (state.isPlaying) Res.string.pause else Res.string.play),
+                )
+            }
+            IconButton(onClick = { control(LinkRemote.Next) }) {
+                Icon(LimusicIcons.SkipNext, stringResource(Res.string.ltd_next))
+            }
+        }
+    }
+    SettingLabel(stringResource(Res.string.queue))
+    SettingCard {
+        Column(Modifier.padding(12.dp)) {
+            if (state.queue.isEmpty()) Text(stringResource(Res.string.empty_queue))
+            state.queue.forEachIndexed { index, track ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TitleAndLine(track.title, track.artist, Modifier.weight(1f))
+                    if (canControl) {
+                        // Row zero on the wire is the current song.
+                        val row = index + 1
+                        IconButton(enabled = index > 0, onClick = { control(LinkRemote.Move(row, row - 1)) }) {
+                            Icon(LimusicIcons.KeyboardArrowDown, stringResource(Res.string.move_up), Modifier.rotate(180f))
+                        }
+                        IconButton(enabled = index < state.queue.lastIndex, onClick = { control(LinkRemote.Move(row, row + 1)) }) {
+                            Icon(LimusicIcons.KeyboardArrowDown, stringResource(Res.string.move_down))
+                        }
+                    }
+                }
             }
         }
     }
@@ -665,7 +753,7 @@ private fun CodeCard(
     alone: Boolean,
 ) {
     val serverUrl by viewModel.serverUrl.collectAsStateWithLifecycle()
-    val code = state.roomCode.orEmpty()
+    val code = state.inviteCode
     val invite = ListenTogetherViewModel.makeInvite(serverUrl, code)
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -691,7 +779,7 @@ private fun CodeCard(
                         else -> Res.string.ltd_status_disconnected
                     }
                 Text(
-                    stringResource(status) + " · " + stringResource(if (state.isHost) Res.string.ltd_hosting else Res.string.ltd_listening),
+                    stringResource(status) + " · " + stringResource(if (state.inPerson) Res.string.ltd_in_person else if (state.isHost) Res.string.ltd_hosting else Res.string.ltd_listening),
                     style = typo().bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

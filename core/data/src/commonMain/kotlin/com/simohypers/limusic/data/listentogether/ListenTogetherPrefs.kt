@@ -9,6 +9,8 @@ import com.simohypers.limusic.listentogether.ListenTogetherClient
  * the server URL, and the DI module that builds the client reads it before any screen exists.
  */
 object ListenTogetherPrefs {
+    const val NAME = "lt_name"
+
     /** Empty means [DEFAULT_SERVER_URL]. */
     const val SERVER_URL = "lt_server_url"
 
