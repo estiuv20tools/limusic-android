@@ -10,7 +10,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.common.Player.COMMAND_GET_TIMELINE
 import androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT
 import androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS
 import androidx.media3.common.util.UnstableApi
@@ -52,6 +51,7 @@ import com.simohypers.limusic.logger.Logger
 import com.simohypers.limusic.media3.R
 import com.simohypers.limusic.media3.extension.toMediaItem
 import com.simohypers.limusic.media3.service.LinkSessionPlayer
+import com.simohypers.limusic.media3.service.QueueSessionPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -120,7 +120,7 @@ internal class SimpleMediaSessionCallback(
                 Player.Commands
                     .Builder()
                     .addAllCommands()
-                    .remove(COMMAND_GET_TIMELINE)
+                    .apply { if (session.player !is QueueSessionPlayer) remove(Player.COMMAND_GET_TIMELINE) }
                     .build(),
             ).build()
     }

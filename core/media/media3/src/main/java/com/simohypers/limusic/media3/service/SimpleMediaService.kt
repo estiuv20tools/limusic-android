@@ -86,6 +86,15 @@ internal class SimpleMediaService :
         }
     }
 
+    // Only the isolated classic-media debug APK uses the queue projection.
+    private val localSessionPlayer: Player by lazy {
+        if (packageName == "com.limusic.android.queuelab") {
+            QueueSessionPlayer(player, simpleMediaServiceHandler, serviceScope)
+        } else {
+            player
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder {
         Logger.d("Service", "Simple Media Service Bound")
         return super.onBind(intent) ?: binder
@@ -114,7 +123,7 @@ internal class SimpleMediaService :
             mediaSession =
                 provideMediaLibrarySession(
                     this,
-                    player,
+                    localSessionPlayer,
                     simpleMediaSessionCallback,
                 )
         }
@@ -133,7 +142,7 @@ internal class SimpleMediaService :
             combine(deviceLink.link, simpleMediaServiceHandler.controlState) { link, control -> link to control }.collect { (link, control) ->
                 linkPlayer.update(link)
                 controlling = link.controlling
-                val wanted = if (link.controlling) linkPlayer else player
+                val wanted = if (link.controlling) linkPlayer else localSessionPlayer
                 mediaSession?.let { if (it.player !== wanted) it.player = wanted }
                 // No Radio while remote: it would start one on this phone.
                 showButtons(

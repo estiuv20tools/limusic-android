@@ -30,7 +30,15 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val queuePoc = providers.gradleProperty("queuePoc").orNull == "true"
+
 android {
+    if (queuePoc) {
+        sourceSets.getByName("debug").apply {
+            manifest.srcFile("src/queuePoc/AndroidManifest.xml")
+            res.srcDir("src/queuePoc/res")
+        }
+    }
     val abis = arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")
 
     namespace = "com.simohypers.limusic"
@@ -97,7 +105,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            // The id stays com.limusic.android in every build type: it is the installed app.
+            if (queuePoc) applicationIdSuffix = ".queuelab"
             signingConfig = signingConfigs.findByName("limusic") ?: signingConfigs.getByName("debug")
         }
     }
