@@ -22,6 +22,7 @@ import com.simohypers.limusic.common.MEDIA_NOTIFICATION
 import com.simohypers.limusic.domain.mediaservice.handler.MediaPlayerHandler
 import com.simohypers.limusic.logger.Logger
 import com.simohypers.limusic.media3.R
+import com.simohypers.limusic.media3.dlna.DlnaController
 import com.simohypers.limusic.media3.extension.toCommandButton
 import com.simohypers.limusic.media3.utils.CoilBitmapLoader
 import com.simohypers.limusic.media3.utils.sizeLimitedForSession
@@ -86,9 +87,9 @@ internal class SimpleMediaService :
         }
     }
 
-    // Both classic-media test apps expose the full queue to Android Auto.
+    // Expose the full queue and route volume keys to the active DLNA speaker in the lab apps.
     private val localSessionPlayer: Player by lazy {
-        if (packageName == "com.limusic.android.queuelab" || packageName == "com.limusic.android.wiimlab") {
+        if (packageName == "com.limusic.android.queuelab" || DlnaController.isEnabled(this)) {
             QueueSessionPlayer(player, simpleMediaServiceHandler, serviceScope)
         } else {
             player

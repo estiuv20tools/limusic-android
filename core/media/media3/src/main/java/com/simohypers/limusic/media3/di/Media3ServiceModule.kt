@@ -231,7 +231,7 @@ private val mediaServiceModule =
         }
 
         // The same handoff, driving a DLNA renderer instead of a Cast receiver. Idle until the
-        // picker connects one, which only happens in WiiM Lab (DlnaController.isEnabled).
+        // picker connects one in a DLNA-enabled build.
         single<CastHandoffManager>(named("DLNA_HANDOFF"), createdAtStart = true) {
             val scope = get<CoroutineScope>(named(SERVICE_SCOPE))
             val player = com.simohypers.limusic.media3.dlna.DlnaController.createPlayer(androidContext(), scope)

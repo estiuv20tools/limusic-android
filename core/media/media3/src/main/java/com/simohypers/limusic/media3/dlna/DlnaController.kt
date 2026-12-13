@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
-/** What the output picker needs from DLNA. Only the isolated WiiM Lab APK turns it on. */
+/** What the output picker needs from DLNA. */
 @UnstableApi
 object DlnaController {
     internal var player: DlnaPlayer? = null
@@ -90,7 +90,8 @@ object DlnaController {
     /** Out of 100, per volume key press. */
     const val VOLUME_STEP = 3
 
-    fun isEnabled(context: Context): Boolean = context.packageName == "com.limusic.android.wiimlab"
+    fun isEnabled(context: Context): Boolean =
+        context.packageName == "com.limusic.android.wiimlab" || context.packageName == "com.limusic.android.roomlab"
 
     internal fun createPlayer(
         context: Context,
