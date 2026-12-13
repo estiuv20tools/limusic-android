@@ -1225,11 +1225,17 @@
     <string name="travel_wait">Esperando más canciones disponibles</string>
     <string name="travel_progress">%1$d min disponibles · %2$s</string>
     <string name="travel_wait_car">Esperando a Android Auto</string>
-    <string name="travel_target">Reserva de audio</string>
+    <string name="travel_target">Objetivo de reserva</string>
     <string name="travel_limits">Hasta 500 MiB por sesión en la caché temporal del reproductor.</string>
     <string name="travel_auto">Solo al usar Android Auto</string>
     <string name="travel_mobile">Precargar con datos móviles</string>
     <string name="travel_mobile_hint">Al desactivarlo, solo se usa Wi-Fi sin límite de datos. Se excluye el roaming.</string>
     <string name="travel_skip">Saltar canciones sin conexión</string>
     <string name="travel_skip_hint">Tras 8 segundos de espera sin señal, pasa a la siguiente canción disponible en la cola.</string>
+    <string name="travel_preload">Precarga automática</string>
+    <string name="travel_elapsed">%1$d min %2$d s disponibles · Meta de %3$d min</string>
+    <string name="travel_no_queue">Esperando reproducción local. Inicia una cola en este teléfono.</string>
+    <string name="travel_remote">Precarga en pausa. Cambia la salida del dispositivo remoto a este teléfono para preparar la reserva.</string>
+    <string name="travel_following">El anfitrión controla la reproducción. Inicia una cola local para precargar audio.</string>
+    <string name="travel_paused">Reanuda la reproducción para continuar la precarga.</string>
 </resources>

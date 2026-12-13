@@ -1,8 +1,10 @@
 # Modo viaje en Room Lab
 
-En **Ajustes → Reproducción → Modo viaje**, activa la reserva y elige entre 15, 30, 60, 90 o 120 minutos. El valor inicial es 30. Para prepararla en casa, deja desactivada la opción **Solo al usar Android Auto** y reproduce una lista con suficiente duración. La precarga se pausa cuando se detiene la reproducción.
+En **Ajustes → Reproducción → Modo viaje**, activa **Precarga automática** y elige entre 15, 30, 60, 90 o 120 minutos. El valor inicial es 30. Para prepararla en casa, deja desactivada la opción **Solo al usar Android Auto** y reproduce una lista con suficiente duración. La precarga se pausa cuando se detiene la reproducción.
 
 El teléfono que reproduce mantiene la reserva. Los cambios de orden en la cola, incluidos los de invitados, modifican la prioridad del próximo audio. La cifra en Ajustes y en la cabecera de la plantilla de Android Auto incluye lo que resta de la canción actual y audio completo de la cola. Puede superar el objetivo si ya había descargas. Una duración desconocida interrumpe el recuento. Al perder cobertura, con el salto activado, el contador puede incluir pistas completas después de un hueco.
+
+La sección **Modo viaje** queda al final de Reproducción, después de Crossfade. **Objetivo de reserva** muestra la duración elegida. Bajo **Precarga automática** se muestran minutos y segundos de audio completo y una barra de progreso durante la reproducción local. Con un receptor remoto, cambia la salida al teléfono para preparar la reserva.
 
 ## Límites de la prueba
 

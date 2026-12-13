@@ -6,4 +6,5 @@
     <string name="travel_network">Esperando una red permitida</string>
     <string name="travel_storage">Límite de espacio o de sesión alcanzado</string>
     <string name="travel_wait">Esperando más canciones disponibles</string>
+    <string name="travel_paused">En pausa</string>
 </resources>

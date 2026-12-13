@@ -233,6 +233,7 @@ import limusic.composeapp.generated.resources.content_country
 import limusic.composeapp.generated.resources.cover_lyric_romanized
 import limusic.composeapp.generated.resources.cover_lyric_romanized_info
 import limusic.composeapp.generated.resources.crossfade
+import limusic.composeapp.generated.resources.travel_mode
 import limusic.composeapp.generated.resources.crossfade_description
 import limusic.composeapp.generated.resources.crossfade_duration
 import limusic.composeapp.generated.resources.crossfade_skip_album
@@ -1203,7 +1204,6 @@ fun SettingScreen(
                                     switch = (killServiceOnExit to { viewModel.setKillServiceOnExit(it) }),
                                 )
                             }
-                            if (getPlatform() == Platform.Android) TravelSettings(viewModel)
                             // Crossfade (all platforms)
                             SettingItem(
                                 title = stringResource(Res.string.crossfade),
@@ -1257,6 +1257,11 @@ fun SettingScreen(
                                         isEnable = !castState.isRemote,
                                     )
                                 }
+                            }
+                        }
+                        if (getPlatform() == Platform.Android) {
+                            SettingGroup(title = stringResource(Res.string.travel_mode)) {
+                                TravelSettings(viewModel, castState.isRemote)
                             }
                         }
                     }

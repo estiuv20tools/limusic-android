@@ -36,7 +36,24 @@ data class TravelOptions(
 
 data class TravelReserve(val seconds: Int, val targetMinutes: Int, val state: TravelState)
 
-enum class TravelState { READY, FILLING, OFFLINE, NETWORK_LIMIT, STORAGE_LIMIT, WAITING }
+enum class TravelState {
+    READY, FILLING, OFFLINE, NETWORK_LIMIT, STORAGE_LIMIT, WAITING, PAUSED, REMOTE, FOLLOWING;
+
+    val hasEstimate: Boolean get() = this != REMOTE && this != FOLLOWING
+}
+
+fun TravelOptions.displayState(
+    projected: Boolean,
+    remote: Boolean,
+    reserve: TravelReserve?,
+): TravelState? = when {
+    !active(projected) -> null
+    remote -> TravelState.REMOTE
+    else -> reserve?.state
+}
+
+fun TravelReserve.fraction(target: Int): Float =
+    if (target <= 0 || !state.hasEstimate) 0f else (seconds / (60f * target)).coerceIn(0f, 1f)
 
 object TravelMode {
     val carSessions = MutableStateFlow(0)

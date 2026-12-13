@@ -6,4 +6,5 @@
     <string name="travel_network">Waiting for an allowed network</string>
     <string name="travel_storage">Storage or session limit reached</string>
     <string name="travel_wait">Waiting for more playable tracks</string>
+    <string name="travel_paused">Paused</string>
 </resources>

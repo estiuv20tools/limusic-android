@@ -1,6 +1,10 @@
 package com.simohypers.limusic.media3.service
 
 import com.simohypers.limusic.domain.manager.TravelOptions
+import com.simohypers.limusic.domain.manager.TravelReserve
+import com.simohypers.limusic.domain.manager.TravelState
+import com.simohypers.limusic.domain.manager.displayState
+import com.simohypers.limusic.domain.manager.fraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,6 +75,23 @@ class TravelPlannerTest {
         assertFalse(stall.shouldSkip(null, 7000))
         assertFalse(stall.shouldSkip(3 to "a", 8500))
         assertFalse(stall.shouldSkip(4 to "b", 16500))
+    }
+
+    @Test fun remoteOutputHidesStaleProgressEvenWhenNoQueueIsPublished() {
+        val options = TravelOptions(enabled = true)
+        val local = TravelReserve(900, 30, TravelState.FILLING)
+        assertEquals(TravelState.REMOTE, options.displayState(false, true, null))
+        assertEquals(TravelState.REMOTE, options.displayState(false, true, local))
+        assertFalse(TravelState.REMOTE.hasEstimate)
+        assertEquals(TravelState.FILLING, options.displayState(false, false, local))
+        assertNull(options.copy(auto = true).displayState(false, true, local))
+    }
+
+    @Test fun progressUsesSecondsAndCapsAtTheSelectedTarget() {
+        val reserve = TravelReserve(45, 30, TravelState.PAUSED)
+        assertEquals(0.025f, reserve.fraction(30), 0.0001f)
+        assertEquals(1f, reserve.copy(seconds = 2100).fraction(30), 0f)
+        assertEquals(0f, reserve.copy(state = TravelState.FOLLOWING).fraction(30), 0f)
     }
 
     @Test fun networkPolicyIsOptInAndExcludesRoaming() {

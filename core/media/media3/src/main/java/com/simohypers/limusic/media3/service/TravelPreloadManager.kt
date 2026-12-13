@@ -97,10 +97,14 @@ internal class TravelPreloadManager(
             val index = handler.currentOrderIndex()
             val queue = handler.queueData.value?.data?.listTracks
             val id = queue?.getOrNull(index)?.videoId
-            if (queue == null || id == null || id != player.currentMediaItem?.mediaId ||
-                linked() || handler.castState.value.isRemote || handler.followingRoom) {
+            val blocked = when {
+                linked() || handler.castState.value.isRemote -> TravelState.REMOTE
+                handler.followingRoom -> TravelState.FOLLOWING
+                else -> null
+            }
+            if (blocked != null || queue == null || id == null || id != player.currentMediaItem?.mediaId) {
                 job?.cancel()
-                TravelMode.reserve.value = null
+                TravelMode.reserve.value = blocked?.let { TravelReserve(0, options.minutes, it) }
                 stall.shouldSkip(null, 0L)
                 continue
             }
@@ -139,6 +143,7 @@ internal class TravelPreloadManager(
             val state = when {
                 !net.validated -> TravelState.OFFLINE
                 plan.seconds >= options.minutes * 60 -> TravelState.READY
+                !player.playWhenReady -> TravelState.PAUSED
                 !allowed(options.mobile) -> TravelState.NETWORK_LIMIT
                 !space() -> TravelState.STORAGE_LIMIT
                 plan.next == null || !player.isPlaying || PlaybackRefusals.blocked.value != null ||

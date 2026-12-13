@@ -1319,11 +1319,17 @@
     <string name="travel_wait">Waiting for more playable tracks</string>
     <string name="travel_progress">%1$d min available · %2$s</string>
     <string name="travel_wait_car">Waiting for Android Auto</string>
-    <string name="travel_target">Audio reserve</string>
+    <string name="travel_target">Reserve goal</string>
     <string name="travel_limits">Up to 500 MiB per session in the temporary playback cache.</string>
     <string name="travel_auto">Only during Android Auto sessions</string>
     <string name="travel_mobile">Preload over mobile data</string>
     <string name="travel_mobile_hint">Off uses unmetered Wi-Fi only. Roaming is excluded.</string>
     <string name="travel_skip">Skip unavailable tracks offline</string>
     <string name="travel_skip_hint">After 8 seconds of buffering, jump to the next local track in the queue.</string>
+    <string name="travel_preload">Automatic preloading</string>
+    <string name="travel_elapsed">%1$d min %2$d s available · Goal %3$d min</string>
+    <string name="travel_no_queue">Waiting for local playback. Start a queue on this phone.</string>
+    <string name="travel_remote">Preloading paused. Switch playback from the remote device to this phone.</string>
+    <string name="travel_following">The room host manages playback. Start a local queue to preload audio.</string>
+    <string name="travel_paused">Resume playback to continue preloading.</string>
 </resources>

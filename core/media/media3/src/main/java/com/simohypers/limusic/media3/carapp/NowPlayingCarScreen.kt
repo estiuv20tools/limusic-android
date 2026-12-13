@@ -63,6 +63,8 @@ internal class NowPlayingCarScreen(
                 ?.takeIf { it.isNotBlank() }
         val travel = TravelMode.reserve.value?.let {
             val status = when (it.state) {
+                TravelState.REMOTE, TravelState.FOLLOWING -> return@let null
+                TravelState.PAUSED -> R.string.travel_paused
                 TravelState.READY -> R.string.travel_ready
                 TravelState.FILLING -> R.string.travel_filling
                 TravelState.OFFLINE -> R.string.travel_offline
