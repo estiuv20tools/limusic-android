@@ -2,6 +2,7 @@ package com.simohypers.limusic.media3.service
 
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -15,7 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** The session sees the handler's play order. Each crossfade deck still sees just its own item. */
+/** The session sees the handler's play order. The active deck may also preload the next item. */
 @UnstableApi
 internal class QueueSessionPlayer(
     delegate: Player,
@@ -39,8 +40,9 @@ internal class QueueSessionPlayer(
     override fun getState(): State {
         val original = super.getState()
         projection = null
-        if (original.timeline.windowCount != 1 || handler.castState.value.isRemote) return original
-        val window = original.timeline.getWindow(0, Timeline.Window())
+        val deckIndex = original.currentMediaItemIndex
+        if (handler.castState.value.isRemote || deckIndex !in 0 until original.timeline.windowCount) return original
+        val window = original.timeline.getWindow(deckIndex, Timeline.Window())
         val queue = QueueProjection.create(
             rows.map { it.mediaItem.mediaId },
             handler.currentOrderIndex(),
@@ -71,6 +73,17 @@ internal class QueueSessionPlayer(
             ).build()
     }
 
+    override fun handleSetMediaItems(
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<*> {
+        // SimpleMediaSessionCallback has already loaded the selection through the handler.
+        // Forwarding its empty result would clear the newly prepared crossfade deck.
+        if (mediaItems.isEmpty() && !handler.castState.value.isRemote) return Futures.immediateVoidFuture()
+        return super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
+    }
+
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val queue = projection
         if (queue == null || seekCommand != Player.COMMAND_SEEK_TO_MEDIA_ITEM) {
@@ -80,7 +93,7 @@ internal class QueueSessionPlayer(
         val live = handler.queueData.value?.data?.listTracks.orEmpty()
         if (!handler.castState.value.isRemote && queue.matches(mediaItemIndex, live.map { it.videoId })) {
             if (mediaItemIndex == queue.current) {
-                return super.handleSeek(0, positionMs, seekCommand)
+                return super.handleSeek(player.currentMediaItemIndex, positionMs, seekCommand)
             }
             handler.playMediaItemInMediaSource(mediaItemIndex)
         }
