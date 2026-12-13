@@ -47,6 +47,23 @@ class RoomQrDecodeTest {
     }
 
     @Test
+    fun scannedInvitationSendsTheOriginalEightCharactersEvenWhenTheRoomStartsWithP() {
+        for (inPerson in listOf(false, true)) {
+            val room = com.simohypers.limusic.domain.data.model.listentogether.ListenTogetherRoom(
+                roomCode = "P1234567", inPerson = inPerson, isHost = true,
+            )
+            val link = ListenTogetherViewModel.makeLink("", room.inviteCode)
+            val scanned = assertNotNull(decode(assertNotNull(encodeQr(link)), 7, true))
+            val invite = assertNotNull(ListenTogetherViewModel.inviteOfLink(scanned))
+            val (server, code) = assertNotNull(ListenTogetherViewModel.parseInvite(invite))
+            val target = assertNotNull(ListenTogetherViewModel.joinTarget(code))
+            assertEquals("", server)
+            assertEquals(room.roomCode, target.roomCode)
+            assertEquals(inPerson, target.inPerson)
+        }
+    }
+
+    @Test
     fun styledCodesDecode() {
         for (link in links) {
             val m = assertNotNull(encodeQr(link), link)

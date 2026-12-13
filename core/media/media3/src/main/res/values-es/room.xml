@@ -4,4 +4,7 @@
     <string name="car_room_error">Revisa la sala en el teléfono</string>
     <string name="car_room_accept">Admitir</string>
     <string name="car_room_decline">Rechazar</string>
+    <string name="car_room_expired">La sesión venció. El QR anterior ya no sirve.</string>
+    <string name="car_room_new">Crear nueva sala</string>
+    <string name="car_room_offline">Sala desconectada. Revisa la conexión.</string>
 </resources>

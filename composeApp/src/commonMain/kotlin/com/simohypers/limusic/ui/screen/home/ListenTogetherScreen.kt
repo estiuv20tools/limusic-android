@@ -27,7 +27,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -195,6 +194,8 @@ import limusic.composeapp.generated.resources.ltd_start_room_hint
 import limusic.composeapp.generated.resources.ltd_status_connected
 import limusic.composeapp.generated.resources.ltd_status_connecting
 import limusic.composeapp.generated.resources.ltd_status_disconnected
+import limusic.composeapp.generated.resources.ltd_session_expired
+import limusic.composeapp.generated.resources.ltd_room_not_found
 import limusic.composeapp.generated.resources.ltd_subtitle
 import limusic.composeapp.generated.resources.ltd_sync_server
 import limusic.composeapp.generated.resources.ltd_sync_server_hint
@@ -374,7 +375,15 @@ private fun Start(
         )
     }
 
+    val roomNotice = when (state.error) {
+        "session_expired" -> Res.string.ltd_session_expired
+        "room_not_found" -> Res.string.ltd_room_not_found
+        else -> null
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (roomNotice != null) {
+            Text(stringResource(roomNotice), style = typo().bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
         // The name is typed here once; after that it is a row, edited in a sheet.
         val shake = Modifier.graphicsLayer { translationX = shakeAt(nudge.value) * 10.dp.toPx() }
         when (savedName) {
@@ -479,7 +488,7 @@ private fun Start(
     }
 
     // A missing name shows under the name field when there is one.
-    (localError?.takeUnless { nameMissing && savedName == "" }?.let { stringResource(it) } ?: state.error)?.let {
+    (localError?.takeUnless { nameMissing && savedName == "" }?.let { stringResource(it) } ?: state.error?.takeIf { roomNotice == null })?.let {
         Text(it, style = typo().bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 16.dp, top = 10.dp))
     }
 
@@ -785,7 +794,7 @@ private fun CodeCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            // In two halves, the way it gets read out and typed.
+            if (!state.isConnected) return@Column
             Text(
                 code.chunked(4).joinToString(" "),
                 style = typo().headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.12.em),
@@ -828,7 +837,6 @@ private fun CodeCard(
             QrToggle(
                 link = ListenTogetherViewModel.makeLink(serverUrl, code),
                 code = code,
-                live = state.connection is RoomConnection.Connected,
             )
             if (alone) {
                 Text(
@@ -846,14 +854,12 @@ private fun CodeCard(
 /**
  * "Show QR code", which grows in place into the room's QR code on a white tile: the button stretches
  * into a square, then the code builds itself. Tapping the tile or Hide folds it back. While it
- * shows, the screen is at full brightness; while the connection is down the code dims behind a
- * loader, since a scan then finds nobody to let the guest in.
+ * shows, the screen is at full brightness.
  */
 @Composable
 private fun QrToggle(
     link: String,
     code: String,
-    live: Boolean,
 ) {
     val matrix = remember(link) { encodeQr(link) } ?: return
     var open by remember { mutableStateOf(false) }
@@ -875,7 +881,6 @@ private fun QrToggle(
     val (ink, eyeInk) = qrInks(MaterialTheme.colorScheme.primary)
     val button = MaterialTheme.colorScheme.secondaryContainer
     val onButton = MaterialTheme.colorScheme.onSecondaryContainer
-    val dim by animateFloatAsState(if (live) 1f else 0.2f)
     val labelShown by remember { derivedStateOf { morph.value < 0.34f } }
     val codeShown by remember { derivedStateOf { morph.value > 0f } }
     val toggleLabel = stringResource(if (open) Res.string.ltd_hide_qr else Res.string.ltd_show_qr)
@@ -916,10 +921,9 @@ private fun QrToggle(
                     ink = ink,
                     eyeInk = eyeInk,
                     description = stringResource(Res.string.ltd_qr_description, code.chunked(4).joinToString(" ")),
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = dim },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (open && !live) LimusicLoader(Modifier.align(Alignment.Center).size(40.dp))
         }
         AnimatedVisibility(
             visible = open,

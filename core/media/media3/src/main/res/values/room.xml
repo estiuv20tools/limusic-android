@@ -4,4 +4,7 @@
     <string name="car_room_error">Check your room on the phone</string>
     <string name="car_room_accept">Admit</string>
     <string name="car_room_decline">Decline</string>
+    <string name="car_room_expired">Session expired. The previous QR code is no longer valid.</string>
+    <string name="car_room_new">Create new room</string>
+    <string name="car_room_offline">Room disconnected. Check your connection.</string>
 </resources>

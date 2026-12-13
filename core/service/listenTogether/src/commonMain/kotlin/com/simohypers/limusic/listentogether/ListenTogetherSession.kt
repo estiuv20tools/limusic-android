@@ -94,6 +94,19 @@ data class ListenTogetherState(
     val isConnected: Boolean get() = connection is ConnectionState.Connected
 }
 
+// A reopened socket must wait for the relay to confirm the seat before sharing the QR.
+// The reply can also arrive before the socket event, so preserve a confirmed state.
+internal fun ListenTogetherState.socketOpened(event: ListenTogetherEvent.Connected): ListenTogetherState =
+    if (event.resumed && inRoom) this else copy(connection = ConnectionState.Connected(event.serverVersion))
+
+internal fun ListenTogetherState.serverError(error: ErrorPayload): ListenTogetherState =
+    when (error.code) {
+        // The relay has discarded the token. The socket is still usable to create a fresh room.
+        "session_expired" -> ListenTogetherState(connection = ConnectionState.Connected(""), error = error.code)
+        "room_not_found" -> copy(pendingJoinCode = null, error = error.code)
+        else -> copy(pendingJoinCode = null, error = error.message.ifBlank { error.code })
+    }
+
 /**
  * The room state machine.
  *
@@ -363,7 +376,7 @@ class ListenTogetherSession(
     private fun onEvent(event: ListenTogetherEvent) {
         when (event) {
             is ListenTogetherEvent.Connected ->
-                _state.update { it.copy(connection = ConnectionState.Connected(event.serverVersion)) }
+                _state.update { it.socketOpened(event) }
 
 
             is ListenTogetherEvent.Disconnected ->
@@ -443,6 +456,7 @@ class ListenTogetherSession(
                 }
                 _state.update {
                     it.copy(
+                        connection = ConnectionState.Connected(""),
                         guestControl = st.guestControl,
                         shuffle = st.shuffle,
                         repeat = st.repeat.ifEmpty { it.repeat },
@@ -617,9 +631,7 @@ class ListenTogetherSession(
                 if (p.code != "rate_limited") {
                     Logger.w(TAG, "Server error ${p.code}: ${p.message}")
                     // An error while waiting to be let in ends that wait — most often a bad code.
-                    _state.update {
-                        it.copy(pendingJoinCode = null, error = p.message.ifBlank { p.code })
-                    }
+                    _state.update { it.serverError(p) }
                 }
             }
         }

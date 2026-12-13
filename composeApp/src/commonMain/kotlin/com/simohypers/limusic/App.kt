@@ -95,10 +95,13 @@ import com.simohypers.limusic.viewModel.SharedViewModel
 import com.simohypers.limusic.viewModel.base.BaseViewModel
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import com.simohypers.limusic.domain.repository.ListenTogetherRepository
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.getString
 import org.koin.compose.koinInject
 import limusic.composeapp.generated.resources.Res
+import limusic.composeapp.generated.resources.ltd_session_expired
 import limusic.composeapp.generated.resources.notification
 import limusic.composeapp.generated.resources.this_link_is_not_supported
 import kotlin.time.ExperimentalTime
@@ -108,6 +111,13 @@ import kotlin.time.ExperimentalTime
 fun App(
     viewModel: SharedViewModel = koinInject(),
 ) {
+    val rooms = koinInject<ListenTogetherRepository>()
+    val expired by remember(rooms) { rooms.room.map { it.error == "session_expired" } }
+        .collectAsStateWithLifecycle(initialValue = false)
+    LaunchedEffect(expired) {
+        if (expired) viewModel.makeToast(getString(Res.string.ltd_session_expired))
+    }
+
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
     val isDesktopShell = getPlatform() == Platform.Desktop

@@ -30,11 +30,24 @@ import org.koin.core.component.inject
 internal class InPersonCarScreen(carContext: CarContext) : Screen(carContext), KoinComponent {
     private val host: InPersonHost by inject()
     private val repository: ListenTogetherRepository by inject()
-    private var loading = true
+    private var loading = false
     private var code = ""
     private var image: CarIcon? = null
 
     init {
+        openRoom()
+        lifecycleScope.launch {
+            repository.room.map { Triple(it.inviteCode to it.isHost, it.connection to it.error, it.joinRequests.firstOrNull()) }
+                .distinctUntilChanged()
+                .collect { invalidate() }
+        }
+    }
+
+    private fun openRoom() {
+        if (loading) return
+        loading = true
+        image = null
+        invalidate()
         lifecycleScope.launch {
             val link = host.open()
             if (link != null) {
@@ -42,9 +55,7 @@ internal class InPersonCarScreen(carContext: CarContext) : Screen(carContext), K
                 image = withContext(Dispatchers.Default) { qrImage(link) }
             }
             loading = false
-            repository.room.map { Triple(it.inviteCode, it.isConnected, it.joinRequests.firstOrNull()) }
-                .distinctUntilChanged()
-                .collect { invalidate() }
+            invalidate()
         }
     }
 
@@ -54,6 +65,16 @@ internal class InPersonCarScreen(carContext: CarContext) : Screen(carContext), K
         val room = repository.room.value
         val qr = image
         if (loading) return PaneTemplate.Builder(Pane.Builder().setLoading(true).build()).setHeader(header).build()
+        if (!room.inRoom && room.pendingJoinCode == null) {
+            val message = if (room.error == "session_expired") R.string.car_room_expired else R.string.car_room_error
+            return MessageTemplate.Builder(carContext.getString(message)).setHeader(header)
+                .addAction(Action.Builder().setTitle(carContext.getString(R.string.car_room_new))
+                    .setOnClickListener { if (!repository.room.value.inRoom) openRoom() }.build())
+                .build()
+        }
+        if (room.isHost && room.inPerson && !room.isConnected) {
+            return MessageTemplate.Builder(carContext.getString(R.string.car_room_offline)).setHeader(header).build()
+        }
         if (qr == null || !room.isConnected || !room.isHost || room.inviteCode != code) {
             return MessageTemplate.Builder(carContext.getString(R.string.car_room_error)).setHeader(header).build()
         }

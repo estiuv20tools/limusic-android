@@ -120,10 +120,9 @@ class ListenTogetherViewModel(
         invite: String,
     ): Boolean {
         val (server, code) = parseInvite(invite) ?: return false
-        if (!validCode(code)) return false
-        val inPerson = code.length == ROOM_CODE_LENGTH + 1
+        val target = joinTarget(code) ?: return false
         // A bare code is what a host on the default server sends, so it means the default.
-        start(name, normalize(server)) { repository.joinRoom(code.takeLast(ROOM_CODE_LENGTH), name, inPerson) }
+        start(name, normalize(server)) { repository.joinRoom(target.roomCode, name, target.inPerson) }
         return true
     }
 
@@ -177,6 +176,8 @@ class ListenTogetherViewModel(
     /** The default is stored as empty, so typing it in by hand still mints bare invites. */
     private fun normalize(url: String): String = url.trim().let { if (it == DEFAULT_SERVER_URL) "" else it }
 
+    internal data class JoinTarget(val roomCode: String, val inPerson: Boolean)
+
     companion object {
         const val DEFAULT_SERVER_URL = ListenTogetherPrefs.DEFAULT_SERVER_URL
         private const val KEY_NAME = ListenTogetherPrefs.NAME
@@ -205,6 +206,11 @@ class ListenTogetherViewModel(
         private val invitePattern = Regex("P?[A-Z0-9]{8}")
 
         fun validCode(code: String): Boolean = invitePattern.matches(code)
+
+        internal fun joinTarget(code: String): JoinTarget? {
+            if (!validCode(code)) return null
+            return JoinTarget(code.takeLast(ROOM_CODE_LENGTH), inPerson = code.length > ROOM_CODE_LENGTH)
+        }
 
         const val LINK_HOST = RoomInvite.LINK_HOST
 

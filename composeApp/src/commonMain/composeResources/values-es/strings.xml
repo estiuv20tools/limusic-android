@@ -1213,4 +1213,6 @@
     <string name="ltd_next">Siguiente canción</string>
     <string name="ltd_end">Cerrar sala</string>
     <string name="ltd_leave_controller">Saldrás de la cola compartida.</string>
+    <string name="ltd_session_expired">La sesión venció. Crea una sala nueva o pide al anfitrión que te comparta un QR actualizado.</string>
+    <string name="ltd_room_not_found">No se encontró la sala. Pide al anfitrión que compruebe la conexión y vuelva a mostrar el QR.</string>
 </resources>
