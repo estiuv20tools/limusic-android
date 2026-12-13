@@ -273,11 +273,17 @@ internal class StreamRepositoryImpl(
             youTube
                 .player(videoId, preferredAudioLanguage = dataStoreManager.preferredAudioLanguage.first())
                 .onSuccess { data ->
-                    val format =
-                        data.second.streamingData
-                            ?.adaptiveFormats
-                            ?.firstOrNull { it.itag == 140 && !it.url.isNullOrEmpty() }
-                    Logger.i("Stream", "$videoId: for DLNA, ${data.third}, ${if (format == null) "no AAC" else "itag 140"}")
+                    // AAC only (141 is the 256 kbps Premium one, 140 the 129 kbps one everybody gets):
+                    // the High setting asks for 141 and falls back to 140 when it is not offered.
+                    val wanted =
+                        if (STREAM_QUALITY.itagOf(dataStoreManager.quality.first()) == ITAG.AUDIO_OPUS_HIGH) {
+                            listOf(ITAG.AUDIO_AAC_HIGH, 140)
+                        } else {
+                            listOf(140)
+                        }
+                    val formats = data.second.streamingData?.adaptiveFormats.orEmpty()
+                    val format = wanted.firstNotNullOfOrNull { itag -> formats.firstOrNull { it.itag == itag && !it.url.isNullOrEmpty() } }
+                    Logger.i("Stream", "$videoId: for DLNA, ${data.third}, ${format?.let { "itag ${it.itag}" } ?: "no AAC"}")
                     emit(format?.url?.let { "$it&cpn=${data.first.orEmpty()}&range=0-${format.contentLength ?: 10000000}" })
                 }.onFailure {
                     Logger.w("Stream", "getAacStream $videoId: ${it.message}")

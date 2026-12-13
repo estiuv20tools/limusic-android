@@ -16,7 +16,11 @@ internal class DlnaStreamResolver(
         streamRepository
             .getAacStream(dataStoreManager, mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO))
             .lastOrNull()
-            ?.let { CastStreamResolver.ResolvedStream(it, "audio/mp4") }
+            ?.let { url ->
+                // The URL names its own format, so the label says what was really sent.
+                val kbps = if (Regex("[?&]itag=141(&|$)").containsMatchIn(url)) 256 else 129
+                CastStreamResolver.ResolvedStream(url, "audio/mp4", "AAC $kbps kbps")
+            }
 
     override suspend fun invalidate(mediaId: String) = Unit
 }

@@ -21,7 +21,7 @@ interface StreamRepository {
         muxed: Boolean = false, // m3u8 or mp4 (both contain audio and video)
     ): Flow<String?>
 
-    /** An AAC (itag 140) URL for a network renderer. Never written to the format cache. */
+    /** An AAC URL for a network renderer, 256 kbps when the setting and the account allow it. Never written to the format cache. */
     fun getAacStream(
         dataStoreManager: DataStoreManager,
         videoId: String,
